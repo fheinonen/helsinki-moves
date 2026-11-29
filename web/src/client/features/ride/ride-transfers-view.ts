@@ -300,12 +300,24 @@ export function createRideTransfersController(
   });
 
   function stopPolling(): void {
+    requestToken += 1;
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
     }
     inFlight?.abort();
     inFlight = null;
+  }
+
+  function isStalePollResponse(
+    token: number,
+    signal: AbortSignal,
+    next: TransfersResponse | null,
+  ): boolean {
+    if (token !== requestToken || signal.aborted) {
+      return true;
+    }
+    return Boolean(requestedMode && next && next.mode !== requestedMode);
   }
 
   function refineWalkForWatched(option: TransferOption): void {
@@ -356,7 +368,7 @@ export function createRideTransfersController(
         rideMode: currentRideMode,
         signal: abort.signal,
       });
-      if (token !== requestToken) {
+      if (isStalePollResponse(token, abort.signal, next)) {
         return;
       }
       loading = false;

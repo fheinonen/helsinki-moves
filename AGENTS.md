@@ -38,8 +38,13 @@
   - fixed runtime time/source of randomness
   - stable theme and viewport settings
 
+## Formal Verification
+- Stateful, concurrent, caching, polling, and cancellation logic is model-checked with `everystate` TLA+ specs in `web/specs/` (see `.agents/skills/formal-verification/SKILL.md`).
+- When changing modeled protocols or adding new async state machines, update or add the `.tla` spec, a broken-mutation `.cfg` that fails on the target property, and a runtime `everystate` `conform()` check in `web/tests/unit/`.
+- From `web/`, run `npm run test:formal` (prints failures only).
+
 ## Git Discipline
-- Check test coverage before commit.
+- Check test coverage and run `npm run test:formal` before commit.
 
 ## Local Development
 

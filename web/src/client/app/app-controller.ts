@@ -38,6 +38,7 @@ type DepartureLoadPresentation = "blank" | "keep";
 type ExtendPermit = {
   readonly after: BoardCursor;
   readonly destinations: readonly string[];
+  readonly extendId: number;
   readonly lat: number | null;
   readonly lines: readonly string[];
   readonly lon: number | null;
@@ -110,6 +111,7 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
     voiceTypedFallbackPrompt = null,
   } = options;
   let activeRequestId = 0;
+  let activeExtendId = 0;
   let activeAbortController: AbortController | null = null;
   let extendAbortController: AbortController | null = null;
   const holdSession = createHoldSession();
@@ -121,6 +123,7 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
   function createRequestToken(): { abortController: AbortController; requestId: number } {
     activeAbortController?.abort();
     extendAbortController?.abort();
+    activeExtendId += 1;
     holdSession.reset();
     activeAbortController = new AbortController();
     return {
@@ -379,6 +382,7 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
       return false;
     }
 
+    const { abortController, requestId } = createRequestToken();
     const coords = buildVoiceLineIntentCoords();
     const currentMode = store.getState().activeMode;
     let firstFailure: Error | null = null;
@@ -393,6 +397,7 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
             lineIntent: true,
             lines: [requestedLine],
             mode,
+            signal: abortController.signal,
             stopId: null,
           });
           if (!hasMatchingLineDeparture(response.station, requestedLine)) {
@@ -406,12 +411,19 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
             response,
           };
         } catch (error) {
+          if (requestId !== activeRequestId || abortController.signal.aborted || isAbortError(error)) {
+            return null;
+          }
           upstreamFailureCount += 1;
           firstFailure ||= error instanceof Error ? error : new Error(String(error));
           return null;
         }
       })
     );
+
+    if (requestId !== activeRequestId || abortController.signal.aborted) {
+      return false;
+    }
 
     const validCandidates = candidates
       .filter((candidate): candidate is NonNullable<(typeof candidates)[number]> => candidate != null)
@@ -520,11 +532,12 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
     return true;
   }
 
-  function capturePermit(after: BoardCursor): ExtendPermit {
+  function capturePermit(after: BoardCursor, extendId = activeExtendId): ExtendPermit {
     const state = store.getState();
     return {
       after,
       destinations: [...state.filters.destinations],
+      extendId,
       lat: state.coords?.lat ?? null,
       lines: [...state.filters.lines],
       lon: state.coords?.lon ?? null,
@@ -552,7 +565,12 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
   }
 
   function extendPermitStillHolds(permit: ExtendPermit, current: ExtendPermit): boolean {
-    return permit.requestId === current.requestId && sameScope(permit, current) && samePlace(permit, current);
+    return (
+      permit.requestId === current.requestId &&
+      permit.extendId === current.extendId &&
+      sameScope(permit, current) &&
+      samePlace(permit, current)
+    );
   }
 
   function permitStillCurrent(permit: ExtendPermit): boolean {
@@ -567,10 +585,13 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
     return store.getState().station?.departures.length ?? 0;
   }
 
-  function replaceExtendSignal(): AbortSignal {
+  function replaceExtendSignal(): { extendId: number; signal: AbortSignal } {
     extendAbortController?.abort();
     extendAbortController = new AbortController();
-    return extendAbortController.signal;
+    return {
+      extendId: ++activeExtendId,
+      signal: extendAbortController.signal,
+    };
   }
 
   function appendHeldSuffix(permit: ExtendPermit, suffix: readonly Departure[]): void {
@@ -597,7 +618,8 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
       holdSession.settle({ type: "failed" });
       return;
     }
-    const permit = capturePermit(tail);
+    const { extendId, signal } = replaceExtendSignal();
+    const permit = capturePermit(tail, extendId);
     try {
       const later = await departuresClient.getLaterDepartures({
         after: tail,
@@ -605,7 +627,7 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
         destinations: [...permit.destinations],
         lines: [...permit.lines],
         mode: permit.mode,
-        signal: replaceExtendSignal(),
+        signal,
         stopId: permit.stopId,
       });
       appendHeldSuffix(permit, later.departures);

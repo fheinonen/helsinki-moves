@@ -520,6 +520,7 @@ export function createRideView(input: CreateRideViewInput): RideView {
   });
 
   function stopPolling(): void {
+    requestToken += 1;
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -536,7 +537,7 @@ export function createRideView(input: CreateRideViewInput): RideView {
 
     try {
       const next = await fetchRide({ signal: abort.signal, tripId });
-      if (token !== requestToken || activeTripId !== tripId) {
+      if (token !== requestToken || abort.signal.aborted || activeTripId !== tripId) {
         return;
       }
       if (!next) {

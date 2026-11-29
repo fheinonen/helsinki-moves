@@ -41,6 +41,9 @@ jobs:
       - name: Test hygiene check
         run: npm run test:hygiene
         working-directory: web
+      - name: Formal verification (everystate)
+        run: npm run test:formal
+        working-directory: web
       - name: Coverage + lint checks
         run: npm run test
         working-directory: web

@@ -86,9 +86,10 @@ Vercel serves the built client from `dist/` and the API entrypoints from `web/ap
 Run these from `web/`. Unit and coverage scripts filter out passing Vitest lines and the summary.
 
 - `npm run typecheck` runs `tsc --noEmit`. `npm run lint` runs that same check.
-- `npm run test:unit` runs Vitest. `npm run test:coverage` adds coverage. `npm run test` runs lint and coverage.
+- `npm run test:formal` runs [`everystate`](https://github.com/mattzcarey/everystate) TLA+ model checks and broken-mutation checks in `web/specs/`.
+- `npm run test:unit` runs Vitest (including `everystate` trace-conformance tests). `npm run test:coverage` adds coverage. `npm run test` runs lint, hygiene, formal checks, and coverage.
 - `npm run test:e2e` runs Playwright. `npm run test:e2e:chromium`, `npm run test:e2e:firefox`, and `npm run test:e2e:webkit` each limit the run to one browser.
-- `npm run ci` runs typecheck, unit tests, coverage, and the Chromium end-to-end script.
+- `npm run ci` runs typecheck, test hygiene, formal verification, unit tests, coverage, and the Chromium end-to-end script.
 - `npm run ui:geometry` checks layout contracts. `npm run ui:fast` runs that check and the departures interaction test.
 - `npm run ui:check` compares the desktop and mobile shell snapshots. `npm run ui:baseline` updates those snapshots.
 - `npm run release:validate` runs the local cutover checks, including `npm run env:check`.
@@ -103,6 +104,7 @@ The running app is the TypeScript client and Hono API in `web/`.
 - `web/src/server/` is the Hono app.
 - `web/src/shared/` holds domain types and contracts. `web/tsconfig.json` enables TypeScript `strict`.
 - `web/api/` holds the Vercel route entrypoints.
+- `web/specs/` holds TLA+ formal specifications verified with `everystate`.
 - Import rules are in [web/src/README.md](web/src/README.md).
 - `cli/` is the Go CLI.
 

@@ -1,4 +1,4 @@
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { definePlaywrightFeature } from "@tests/helpers/playwright-bdd-runner";
 
 interface World {
@@ -77,6 +77,15 @@ Feature: Departures interactions
     Then the latest departures request includes stop HSL:STOP_B
     And the latest departures request includes line 560
     And one departure card is visible
+
+  Scenario: Modes without nearby stops are dimmed but remain clickable
+    Given departures are mocked with only BUS and TRAM nearby
+    When the user opens the app
+    Then the METRO mode button is dimmed
+    And the BUS mode button is not dimmed
+    When the user selects METRO mode
+    Then the METRO mode button is active
+    And the status message is No nearby metro stops
   `,
   {
     createWorld: async () => ({}),
@@ -288,6 +297,105 @@ Feature: Departures interactions
         run: ({ args, assert, world }) => {
           const url = new URL(world.latestDeparturesRequest || "https://example.test");
           assert.equal(url.searchParams.get("line"), args[0]);
+        },
+      },
+      {
+        pattern: /^Given departures are mocked with only BUS and TRAM nearby$/,
+        run: async ({ fixtures }) => {
+          const page = fixtures.page as import("@playwright/test").Page;
+          await page.addInitScript(() => {
+            Object.defineProperty(navigator, "geolocation", {
+              configurable: true,
+              value: {
+                getCurrentPosition(success: PositionCallback) {
+                  success({
+                    coords: {
+                      accuracy: 25,
+                      altitude: null,
+                      altitudeAccuracy: null,
+                      heading: null,
+                      latitude: 60.17,
+                      longitude: 24.94,
+                      speed: null,
+                      toJSON() {
+                        return {};
+                      },
+                    },
+                    timestamp: Date.now(),
+                    toJSON() {
+                      return {};
+                    },
+                  });
+                },
+              },
+            });
+          });
+          await page.route("**/api/v1/departures**", async (route) => {
+            const url = new URL(route.request().url());
+            const mode = (url.searchParams.get("mode") || "RAIL").toUpperCase();
+            const payload =
+              mode === "BUS"
+                ? {
+                    ...buildDeparturesPayload({
+                      destination: "Kamppi",
+                      line: "550",
+                      mode: "BUS",
+                      selectedStopId: "HSL:STOP_A",
+                      stationName: "Kamppi Terminal",
+                      stops: [{ code: "A1", distanceMeters: 80, id: "HSL:STOP_A", name: "Kamppi Terminal" }],
+                    }),
+                    availableModes: ["TRAM", "BUS"],
+                  }
+                : {
+                    availableModes: ["TRAM", "BUS"],
+                    filterOptions: { destinations: [], lines: [] },
+                    message:
+                      mode === "METRO"
+                        ? "No nearby metro stops"
+                        : "No nearby train stations",
+                    mode,
+                    selectedStopId: null,
+                    station: null,
+                    stops: [],
+                  };
+            await route.fulfill({
+              body: JSON.stringify(payload),
+              contentType: "application/json",
+              status: 200,
+            });
+          });
+        },
+      },
+      {
+        pattern: /^When the user selects METRO mode$/,
+        run: async ({ fixtures }) => {
+          const page = fixtures.page as import("@playwright/test").Page;
+          await page.locator('[data-mode="METRO"]').click();
+        },
+      },
+      {
+        pattern: /^Then the METRO mode button is dimmed$/,
+        run: async ({ fixtures }) => {
+          const page = fixtures.page as import("@playwright/test").Page;
+          const button = page.locator('[data-mode="METRO"]');
+          await page.waitForSelector('[data-mode="METRO"][data-mode-unavailable="true"]');
+          await expect(button).toHaveCSS("opacity", "0.36");
+        },
+      },
+      {
+        pattern: /^Then the BUS mode button is not dimmed$/,
+        run: async ({ assert, fixtures }) => {
+          const page = fixtures.page as import("@playwright/test").Page;
+          const button = page.locator('[data-mode="BUS"]');
+          assert.equal(await button.getAttribute("data-mode-unavailable"), null);
+          await expect(button).toHaveCSS("opacity", "1");
+        },
+      },
+      {
+        pattern: /^Then the METRO mode button is active$/,
+        run: async ({ assert, fixtures }) => {
+          const page = fixtures.page as import("@playwright/test").Page;
+          assert.equal(await page.locator('[data-mode="METRO"]').getAttribute("aria-checked"), "true");
         },
       },
       {

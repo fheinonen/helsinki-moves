@@ -20,6 +20,7 @@ function createBaseState(): AppState {
   return {
     activeMode: "BUS",
     activeView: "wait",
+    availableModes: null,
     coords: null,
     dataReceivedAtIso: null,
     filters: {

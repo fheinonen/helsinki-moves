@@ -10,7 +10,7 @@ Open it around Helsinki. The page asks where you are, then lists what is leaving
 
 Allow location the first time. The board opens on the nearest stop and shows the walk in metres.
 
-- **Change the ride.** Rail, tram, metro, and bus are one tap apart. The place you started from stays, and the nearest stop for that mode fills in.
+- **Change the ride.** Rail, tram, metro, and bus are one tap apart. Modes with no stops nearby are dimmed so you can spot what is around you at a glance, while staying clickable. The place you started from stays, and the nearest stop for that mode fills in.
 - **Pick another stop.** The stop menu lists places near you.
 - **Shorten the list.** Filter by line, or by where the vehicle is headed.
 - **Come back to this exact board.** The address remembers the mode, the stop, and any line or destination you kept. Bookmark it. Opening that link restores the board and leaves the location prompt alone.
@@ -66,7 +66,7 @@ Vercel serves the built client from `dist/` and the API entrypoints from `web/ap
 
 ## Rules the board follows
 
-- The mode names are `RAIL`, `TRAM`, `METRO`, and `BUS`. A metro request uses Digitransit mode `SUBWAY`.
+- The mode names are `RAIL`, `TRAM`, `METRO`, and `BUS`. A metro request uses Digitransit mode `SUBWAY`. `/api/v1/departures` also reports `availableModes` from the nearby stops search; modes with no nearby stops are dimmed visually in Wait view while remaining clickable.
 - Opening the page without a stop requests the current location and loads nearby departures.
 - The page URL can bookmark `mode`, `stop`, repeated `line`, and repeated `dest`. When a ride is active, it also syncs `view`, `trip`, `boarded`, `exit`, `transferMode`, and `transferTrip` so reloads restore the active ride and watched transfer while keeping Wait URLs clean when no ride is active. A `stop` or `stopId` value is the location. Opening a URL with a stop restores that stop, and any line or destination in the URL, and leaves the device location alone. `?mode=bus&stop=...&line=550` and `?mode=bus&stop=...` behave the same way. The departures request sends the stop id. The server looks up that stop and searches nearby from its coordinates.
 - A line or destination the loaded stop does not offer is removed, and the board loads again.

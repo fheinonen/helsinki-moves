@@ -287,7 +287,8 @@ button {
   transition:
     border-color 140ms ease,
     background-color 140ms ease,
-    color 140ms ease;
+    color 140ms ease,
+    opacity 140ms ease;
 }
 
 .mode-selector__button {
@@ -353,6 +354,19 @@ button {
   border-color: var(--interactive);
   background: linear-gradient(180deg, rgba(215, 181, 121, 0.08), rgba(215, 181, 121, 0.02));
   color: var(--interactive-strong);
+}
+
+.mode-selector__button.is-unavailable {
+  opacity: 0.36;
+}
+
+.mode-selector__button.is-unavailable.is-active {
+  opacity: 0.58;
+}
+
+.mode-selector__button.is-unavailable:hover,
+.mode-selector__button.is-unavailable:focus-visible {
+  opacity: 0.62;
 }
 
 .app-shell__filter-toggle.is-open,

@@ -51,6 +51,7 @@ export interface StartRideInput {
 export interface AppState {
   activeMode: Mode;
   activeView: AppView;
+  availableModes: Mode[] | null;
   coords: Coordinates | null;
   dataReceivedAtIso: string | null;
   filters: FilterState;
@@ -148,6 +149,7 @@ function createInitialState(): AppState {
   return {
     activeMode: "RAIL",
     activeView: "wait",
+    availableModes: null,
     coords: null,
     dataReceivedAtIso: null,
     filters: createEmptyFilterState(),
@@ -226,6 +228,7 @@ export function createAppStore(initialState: Partial<AppState> = {}): AppStore {
       store.setState((state) => ({
         ...state,
         activeMode: response.mode,
+        availableModes: Array.isArray(response.availableModes) ? [...response.availableModes] : null,
         coords: state.coords ?? readStopAnchor(response.stops, response.selectedStopId),
         filters: sanitizeFilterState(state.filters, {
           allowedDestinations: response.filterOptions.destinations.map((option) => option.value),

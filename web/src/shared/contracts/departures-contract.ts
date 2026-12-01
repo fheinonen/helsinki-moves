@@ -30,6 +30,7 @@ export interface LaterDeparturesResponse {
 }
 
 export interface DeparturesSuccessResponse {
+  availableModes?: Mode[];
   filterOptions: {
     destinations: FilterOption[];
     lines: FilterOption[];

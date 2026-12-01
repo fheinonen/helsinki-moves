@@ -3,6 +3,7 @@ import { MODES } from "@shared/domain/mode";
 
 export interface ModeController {
   getActiveMode(): Mode;
+  getAvailableModes?(): readonly Mode[] | null;
   setMode(mode: Mode): void;
   subscribe(listener: (mode: Mode) => void): () => void;
 }
@@ -11,6 +12,27 @@ interface RenderModeSelectorOptions {
   container: HTMLElement;
   controller: ModeController;
   documentRef: Document;
+}
+
+function isModeUnavailable(mode: Mode, availableModes: readonly Mode[] | null): boolean {
+  return availableModes !== null && !availableModes.includes(mode);
+}
+
+function syncModeButton(input: {
+  button: HTMLButtonElement;
+  isActive: boolean;
+  isUnavailable: boolean;
+}): void {
+  const { button, isActive, isUnavailable } = input;
+  button.setAttribute("aria-checked", String(isActive));
+  button.setAttribute("tabindex", isActive ? "0" : "-1");
+  button.classList.toggle("is-active", isActive);
+  button.classList.toggle("is-unavailable", isUnavailable);
+  if (isUnavailable) {
+    button.dataset.modeUnavailable = "true";
+  } else {
+    delete button.dataset.modeUnavailable;
+  }
 }
 
 export function renderModeSelector(options: RenderModeSelectorOptions): () => void {
@@ -39,11 +61,13 @@ export function renderModeSelector(options: RenderModeSelectorOptions): () => vo
   const modeList = [...buttons.keys()];
 
   const syncButtons = (activeMode: Mode) => {
+    const availableModes = controller.getAvailableModes?.() ?? null;
     for (const [mode, button] of buttons.entries()) {
-      const isActive = mode === activeMode;
-      button.setAttribute("aria-checked", String(isActive));
-      button.setAttribute("tabindex", isActive ? "0" : "-1");
-      button.classList.toggle("is-active", isActive);
+      syncModeButton({
+        button,
+        isActive: mode === activeMode,
+        isUnavailable: isModeUnavailable(mode, availableModes),
+      });
     }
   };
 

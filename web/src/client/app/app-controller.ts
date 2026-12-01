@@ -51,6 +51,7 @@ export interface AppController {
   chooseVoiceLocation(index: number): Promise<void>;
   clearRide(): void;
   getActiveMode(): Mode;
+  getAvailableModes(): readonly Mode[] | null;
   getVoiceAvailability(): VoiceAvailability;
   initializeVoice(): void;
   loadInitialDepartures(): Promise<void>;
@@ -657,6 +658,9 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
     },
     getActiveMode() {
       return store.getState().activeMode;
+    },
+    getAvailableModes() {
+      return store.getState().availableModes;
     },
     getVoiceAvailability() {
       return store.getState().voice.availability;

@@ -41,3 +41,12 @@ export function getNoNearbyStopsMessage(mode: Mode): string {
 export function getUpstreamMode(mode: Mode): ModeDefinition["upstreamMode"] {
   return MODE_DEFINITIONS[mode].upstreamMode;
 }
+
+export function parseUpstreamMode(value: unknown): Mode | null {
+  const normalized = String(value || "").trim().toUpperCase();
+  if (normalized === "SUBWAY") {
+    return "METRO";
+  }
+  return isMode(normalized) ? normalized : null;
+}
+

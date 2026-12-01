@@ -4,7 +4,13 @@ import type {
   LaterDeparturesResponse,
   StopStation,
 } from "../../../shared/contracts/departures-contract.js";
-import { getNoNearbyStopsMessage, getUpstreamMode, type Mode } from "../../../shared/domain/mode.js";
+import {
+  getNoNearbyStopsMessage,
+  getUpstreamMode,
+  MODES,
+  parseUpstreamMode,
+  type Mode,
+} from "../../../shared/domain/mode.js";
 import type { Stop } from "../../../shared/domain/stop.js";
 import {
   buildFilterOptions,
@@ -24,8 +30,8 @@ import {
 
 const SEARCH_RADIUS_METERS = 1200;
 
-function buildEmptyResponse(mode: Mode): DeparturesSuccessResponse {
-  return {
+function buildEmptyResponse(mode: Mode, availableModes?: Mode[]): DeparturesSuccessResponse {
+  const response: DeparturesSuccessResponse = {
     filterOptions: {
       destinations: [],
       lines: [],
@@ -36,10 +42,32 @@ function buildEmptyResponse(mode: Mode): DeparturesSuccessResponse {
     station: null,
     stops: [],
   };
+  if (availableModes) {
+    response.availableModes = availableModes;
+  }
+  return response;
 }
 
 function compareDeparturesByTime(left: Departure, right: Departure): number {
   return new Date(left.departureIso).getTime() - new Date(right.departureIso).getTime();
+}
+
+function isSelectableNearbyNode(node: NearbyStopNode): boolean {
+  return Boolean(node.stop.gtfsId && node.stop.name.trim());
+}
+
+function collectAvailableModes(nearbyStops: readonly NearbyStopNode[]): Mode[] {
+  const present = new Set<Mode>();
+  for (const node of nearbyStops) {
+    if (!isSelectableNearbyNode(node)) {
+      continue;
+    }
+    const mode = parseUpstreamMode(node.stop.vehicleMode);
+    if (mode) {
+      present.add(mode);
+    }
+  }
+  return MODES.filter((mode) => present.has(mode));
 }
 
 function filterModeStops(nearbyStops: NearbyStopNode[], upstreamMode: string): NearbyStopNode[] {
@@ -101,10 +129,16 @@ async function resolveSearchOrigin(
 }
 
 interface LoadedDepartures {
+  availableModes: Mode[];
   departures: Departure[];
   selectedStop: Stop;
   stops: Stop[];
 }
+
+type NearbyLoadResult =
+  | { kind: "no-origin" }
+  | { availableModes: Mode[]; kind: "no-mode-stops" }
+  | ({ kind: "ready" } & LoadedDepartures);
 
 function requestSelections(request: DeparturesRequest): { destinations: string[]; lines: string[] } {
   return {
@@ -122,11 +156,15 @@ export class DeparturesService {
   async execute(request: DeparturesRequest): Promise<DeparturesSuccessResponse> {
     const nowMs = this.now();
     const loaded = await this.loadMergedDepartures(request, departureFetchWindow(request.mode, nowMs));
-    if (!loaded) {
+    if (loaded.kind === "no-origin") {
       return buildEmptyResponse(request.mode);
+    }
+    if (loaded.kind === "no-mode-stops") {
+      return buildEmptyResponse(request.mode, loaded.availableModes);
     }
 
     return {
+      availableModes: loaded.availableModes,
       filterOptions: buildFilterOptions(loaded.departures),
       mode: request.mode,
       selectedStopId: loaded.selectedStop.id,
@@ -148,7 +186,7 @@ export class DeparturesService {
       request,
       continuationFetchWindow(request.mode, nowMs, after)
     );
-    if (!loaded) {
+    if (loaded.kind !== "ready") {
       return { departures: [] };
     }
 
@@ -165,10 +203,10 @@ export class DeparturesService {
   private async loadMergedDepartures(
     request: DeparturesRequest,
     fetchWindow: DepartureFetchWindow
-  ): Promise<LoadedDepartures | null> {
+  ): Promise<NearbyLoadResult> {
     const origin = await resolveSearchOrigin(this.digitransitService, request);
     if (!origin) {
-      return null;
+      return { kind: "no-origin" };
     }
 
     const nearbyStops = await this.digitransitService.getNearbyStops({
@@ -176,15 +214,12 @@ export class DeparturesService {
       lon: origin.lon,
       radius: SEARCH_RADIUS_METERS,
     });
+    const availableModes = collectAvailableModes(nearbyStops);
     const modeStops = filterModeStops(nearbyStops, getUpstreamMode(request.mode));
-    if (modeStops.length === 0) {
-      return null;
-    }
-
     const stops = buildSelectableStops(modeStops);
     const selectedStop = selectStop(stops, request.stopId);
     if (!selectedStop) {
-      return null;
+      return { availableModes, kind: "no-mode-stops" };
     }
 
     const departuresByStopId = await this.digitransitService.getDeparturesForStopIds(
@@ -195,7 +230,9 @@ export class DeparturesService {
       }
     );
     return {
+      availableModes,
       departures: mergeDeparturesForStopIds(departuresByStopId, selectedStop.memberStopIds),
+      kind: "ready",
       selectedStop,
       stops,
     };

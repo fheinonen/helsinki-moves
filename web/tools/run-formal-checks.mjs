@@ -1,7 +1,9 @@
+import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  auditFormalSpecs,
   evaluateFormalCheck,
   FORMAL_CHECKS,
   parseEverystateJson,
@@ -9,7 +11,20 @@ import {
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const specsDir = path.join(webRoot, "specs");
+const unitTestsDir = path.join(webRoot, "tests", "unit");
 const everystateBin = path.join(webRoot, "node_modules", "everystate", "bin", "everystate.mjs");
+
+function readSpecAuditInput() {
+  const entries = fs.readdirSync(specsDir).sort();
+  const specFiles = entries.filter((name) => name.endsWith(".tla"));
+  const cfgFiles = entries.filter((name) => name.endsWith(".cfg"));
+  const conformanceSources = fs
+    .readdirSync(unitTestsDir)
+    .filter((name) => name.endsWith(".bdd.test.ts"))
+    .map((name) => fs.readFileSync(path.join(unitTestsDir, name), "utf8"))
+    .filter((content) => content.includes("everystate") && content.includes("conform"));
+  return { cfgFiles, conformanceSources, specFiles };
+}
 
 function runSingleCheck(check) {
   const result = spawnSync(
@@ -38,7 +53,9 @@ function runSingleCheck(check) {
   return null;
 }
 
-const failures = FORMAL_CHECKS.map(runSingleCheck).filter(Boolean);
+const auditFailures = auditFormalSpecs(readSpecAuditInput());
+const checkFailures = FORMAL_CHECKS.map(runSingleCheck).filter(Boolean);
+const failures = [...auditFailures, ...checkFailures];
 
 if (failures.length > 0) {
   for (const failure of failures) {

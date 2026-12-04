@@ -109,3 +109,77 @@ export function evaluateFormalCheck(check, actual) {
   }
   return null;
 }
+
+export function auditFormalSpecs(input) {
+  const { specFiles, cfgFiles, conformanceSources, checks = FORMAL_CHECKS } = input;
+  const violations = [];
+  const specSet = new Set(specFiles);
+  const cfgSet = new Set(cfgFiles);
+  const registeredCfgs = new Set();
+  const combinedConformance = conformanceSources.join("\n");
+
+  for (const check of checks) {
+    registeredCfgs.add(check.config);
+    if (!specSet.has(check.spec)) {
+      violations.push({
+        config: check.config,
+        message: `registered spec "${check.spec}" does not exist`,
+        spec: check.spec,
+      });
+    }
+    if (!cfgSet.has(check.config)) {
+      violations.push({
+        config: check.config,
+        message: `registered config "${check.config}" does not exist`,
+        spec: check.spec,
+      });
+    }
+  }
+
+  for (const cfg of cfgFiles) {
+    if (!registeredCfgs.has(cfg)) {
+      violations.push({
+        config: cfg,
+        message: `config "${cfg}" is not registered in FORMAL_CHECKS`,
+        spec: cfg,
+      });
+    }
+  }
+
+  for (const spec of specFiles) {
+    const specChecks = checks.filter((check) => check.spec === spec);
+    const hasPassing = specChecks.some((check) => check.expectedExitCode === 0);
+    const hasBrokenMutation = specChecks.some(
+      (check) =>
+        (check.expectedExitCode === 12 || check.expectedExitCode === 13) && Boolean(check.expectedName)
+    );
+    if (!hasPassing) {
+      violations.push({
+        config: spec,
+        message: `spec "${spec}" is missing a passing .cfg check in FORMAL_CHECKS`,
+        spec,
+      });
+    }
+    if (!hasBrokenMutation) {
+      violations.push({
+        config: spec,
+        message: `spec "${spec}" is missing a broken-mutation .cfg check in FORMAL_CHECKS`,
+        spec,
+      });
+    }
+    const specName = spec.replace(/\.tla$/, "");
+    const hasConformance =
+      combinedConformance.includes(`"${specName}"`) ||
+      combinedConformance.includes(`'${specName}'`);
+    if (!hasConformance) {
+      violations.push({
+        config: spec,
+        message: `spec "${spec}" has no runtime everystate conform() test in web/tests/unit/`,
+        spec,
+      });
+    }
+  }
+
+  return violations;
+}
+

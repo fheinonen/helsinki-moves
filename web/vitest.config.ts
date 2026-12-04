@@ -29,6 +29,12 @@ export default defineConfig({
         "api/health.ts",
         "api/v1/**/*.ts",
       ],
+      thresholds: {
+        branches: 80,
+        functions: 94,
+        lines: 92,
+        statements: 92,
+      },
     },
   },
 });

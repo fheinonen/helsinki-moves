@@ -18,9 +18,7 @@
     "types": ["node", "vitest/globals"],
     "paths": {
       "@client/*": ["./src/client/*"],
-      "@server/*": ["./src/server/*"],
-      "@shared/*": ["./src/shared/*"],
-      "@tests/*": ["./tests/*"]
+      "@shared/*": ["./src/shared/*"]
     }
   },
   "include": [

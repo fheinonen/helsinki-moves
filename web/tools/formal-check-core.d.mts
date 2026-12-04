@@ -28,3 +28,13 @@ export function evaluateFormalCheck(
   check: FormalCheckDefinition,
   actual: FormalCheckOutcome
 ): FormalCheckViolation | null;
+
+export interface FormalSpecAuditInput {
+  cfgFiles: readonly string[];
+  checks?: readonly FormalCheckDefinition[];
+  conformanceSources: readonly string[];
+  specFiles: readonly string[];
+}
+
+export function auditFormalSpecs(input: FormalSpecAuditInput): FormalCheckViolation[];
+

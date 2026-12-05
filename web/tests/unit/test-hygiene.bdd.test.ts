@@ -152,6 +152,12 @@ Feature: CI test hygiene guard
     And the visual regression spec drops mobile viewport and deterministic helpers
     When the test hygiene audit runs
     Then the hygiene audit reports violation code "visual-regression-contract" for "web/tests/e2e/ui-visual-regression.spec.ts"
+
+  Scenario: Gherkin steps leaking JavaScript function call syntax fail the audit
+    Given a clean test suite snapshot
+    And a unit test leaks a method call inside a scenario step
+    When the test hygiene audit runs
+    Then the hygiene audit reports violation code "gherkin-code-leak" for "web/tests/unit/leaked-step.bdd.test.ts"
   `,
   {
     createWorld: () => ({ snapshot: createCleanSnapshot() }),
@@ -343,6 +349,31 @@ Feature: Visual
               path: "web/tests/e2e/ui-visual-regression.spec.ts-snapshots",
             },
           ];
+        },
+      },
+      {
+        pattern: /^Given a unit test leaks a method call inside a scenario step$/,
+        run: ({ world }) => {
+          world.snapshot.unitFiles.push({
+            content: `
+import { test } from "vitest";
+import { defineFeature } from "@tests/helpers/bdd-runner";
+import { createAppStore } from "@client/app/app-store";
+defineFeature(test, \`
+Feature: Leaky
+  Scenario: Leaks code call
+    When clearFilters() is invoked
+    Then state is reset
+\`, {
+  createWorld: () => ({ store: createAppStore() }),
+  stepDefinitions: [
+    { pattern: /^When clearFilters\\(\\) is invoked$/, run: ({ world }) => { void world; } },
+    { pattern: /^Then state is reset$/, run: ({ assert }) => { assert.equal(1, 1); } },
+  ],
+});
+`,
+            path: "web/tests/unit/leaked-step.bdd.test.ts",
+          });
         },
       },
       {

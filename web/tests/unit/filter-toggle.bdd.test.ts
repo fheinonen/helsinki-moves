@@ -57,6 +57,13 @@ Feature: Filter toggles
     And the destination filter Kamppi is toggled
     Then the latest departures request includes line 550
     And the latest departures request includes destination Kamppi
+
+  Scenario: Toggling filters on a bookmarked stop without coordinates still reloads departures
+    Given a rider opened a bookmarked stop without device location
+    When the line filter 550 is toggled
+    And the destination filter Kamppi is toggled
+    Then the latest departures request includes line 550
+    And the latest departures request includes destination Kamppi
   `,
   {
     createWorld: () => ({ requests: [] }),
@@ -68,6 +75,38 @@ Feature: Filter toggles
             activeMode: "BUS",
             coords: { lat: 60.17, lon: 24.94 },
           });
+          store.applyDeparturesResponse(createDeparturesResponse());
+
+          const locationService: LocationService = {
+            async getCurrentPosition() {
+              return { code: "unavailable", ok: false };
+            },
+          };
+          const departuresClient: DeparturesClient = {
+            async getLaterDepartures() {
+              throw new Error("later departures are not part of this scenario");
+            },
+            async getDepartures(input) {
+              world.requests.push(input);
+              return createDeparturesResponse();
+            },
+          };
+
+          world.controller = createAppController({
+            departuresClient,
+            locationService,
+            store,
+          });
+        },
+      },
+      {
+        pattern: /^Given a rider opened a bookmarked stop without device location$/,
+        run: ({ world }) => {
+          const store = createAppStore({
+            activeMode: "BUS",
+            coords: null,
+          });
+          store.setSelectedStop("HSL:STOP_A");
           store.applyDeparturesResponse(createDeparturesResponse());
 
           const locationService: LocationService = {

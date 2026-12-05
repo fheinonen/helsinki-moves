@@ -10,20 +10,42 @@ import {
 } from "./formal-check-core.mjs";
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = path.resolve(webRoot, "..");
 const specsDir = path.join(webRoot, "specs");
 const unitTestsDir = path.join(webRoot, "tests", "unit");
 const everystateBin = path.join(webRoot, "node_modules", "everystate", "bin", "everystate.mjs");
+const SINGLE_FLIGHT_PROMISE_CACHE_PATTERN = /\binFlight\??:\s*Promise</;
+
+function findSingleFlightCacheFiles(dirPath) {
+  if (!fs.existsSync(dirPath)) return [];
+  const found = [];
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...findSingleFlightCacheFiles(full));
+      continue;
+    }
+    if (!entry.name.endsWith(".ts") || entry.name.endsWith(".d.ts")) continue;
+    const content = fs.readFileSync(full, "utf8");
+    if (SINGLE_FLIGHT_PROMISE_CACHE_PATTERN.test(content)) {
+      found.push(path.relative(repoRoot, full).split(path.sep).join("/"));
+    }
+  }
+  return found.sort();
+}
 
 function readSpecAuditInput() {
   const entries = fs.readdirSync(specsDir).sort();
   const specFiles = entries.filter((name) => name.endsWith(".tla"));
   const cfgFiles = entries.filter((name) => name.endsWith(".cfg"));
+  const specSources = specFiles.map((name) => fs.readFileSync(path.join(specsDir, name), "utf8"));
   const conformanceSources = fs
     .readdirSync(unitTestsDir)
     .filter((name) => name.endsWith(".bdd.test.ts"))
     .map((name) => fs.readFileSync(path.join(unitTestsDir, name), "utf8"))
     .filter((content) => content.includes("everystate") && content.includes("conform"));
-  return { cfgFiles, conformanceSources, specFiles };
+  const singleFlightSourcePaths = findSingleFlightCacheFiles(path.join(webRoot, "src"));
+  return { cfgFiles, conformanceSources, singleFlightSourcePaths, specFiles, specSources };
 }
 
 function runSingleCheck(check) {

@@ -156,6 +156,15 @@ function auditBddPatterns(file, violations) {
     });
   }
   const phrases = parseGherkinPhrases(block.featureText);
+  for (const phrase of phrases) {
+    if (/(?<!\\)\b[a-z][A-Za-z0-9]*\(\)/.test(phrase)) {
+      violations.push({
+        code: "gherkin-code-leak",
+        file: file.path,
+        message: `scenario step leaks code call syntax: "${phrase}"`,
+      });
+    }
+  }
   for (const rawPattern of patterns) {
     if (!matchesAnyPhrase(rawPattern, phrases)) {
       violations.push({

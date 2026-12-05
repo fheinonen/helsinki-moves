@@ -136,9 +136,10 @@ Feature: Modern web guidance
     Then the 550 filter reads pressed
     And the Kamppi filter reads not pressed
 
-  Scenario: A focused stop option keeps its outline
+  Scenario: Focused controls keep their focus-visible outline and stylesheet avoids external webfonts
     When the production stylesheet is read
-    Then a focused stop option keeps its outline
+    Then no focus-visible rule removes its outline
+    And the stylesheet loads no external webfont URLs
 
   Scenario: Map graphics have accessible names
     When a vehicle span map places the Kamppi stop
@@ -241,9 +242,15 @@ Feature: Modern web guidance
         },
       },
       {
-        pattern: /^Then a focused stop option keeps its outline$/,
+        pattern: /^Then no focus-visible rule removes its outline$/,
         run: ({ assert, world }) => {
-          assert.equal(focusRuleRemovesOutline(world.css || "", ".stop-selector__option:focus-visible"), false);
+          assert.equal(focusRuleRemovesOutline(world.css || "", ":focus-visible"), false);
+        },
+      },
+      {
+        pattern: /^Then the stylesheet loads no external webfont URLs$/,
+        run: ({ assert, world }) => {
+          assert.equal(/@import\s+url|fonts\.googleapis|fonts\.gstatic/i.test(world.css || ""), false);
         },
       },
       {

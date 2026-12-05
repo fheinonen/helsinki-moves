@@ -759,13 +759,15 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
     },
     async toggleDestinationFilter(destination) {
       store.toggleDestinationFilter(destination);
-      if (store.getState().coords) {
+      const state = store.getState();
+      if (state.coords || state.filters.stopId) {
         await loadDeparturesForCurrentState("keep");
       }
     },
     async toggleLineFilter(line) {
       store.toggleLineFilter(line);
-      if (store.getState().coords) {
+      const state = store.getState();
+      if (state.coords || state.filters.stopId) {
         await loadDeparturesForCurrentState("keep");
       }
     },

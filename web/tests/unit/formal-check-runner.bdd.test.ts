@@ -55,6 +55,10 @@ Feature: Everystate formal check runner evaluation
     Then the formal spec audit reports a violation matching broken-mutation
     And the formal spec audit reports a violation matching not registered
     And the formal spec audit reports a violation matching conform\\(\\)
+
+  Scenario: Unmodeled single-flight cache module fails the formal spec audit
+    When the formal spec audit runs with an unmodeled single-flight cache module
+    Then the formal spec audit reports a violation matching single-flight cache module
   `,
   {
     createWorld: () => ({}),
@@ -153,6 +157,28 @@ Feature: Everystate formal check runner evaluation
             ],
             conformanceSources: [],
             specFiles: ["Sample.tla"],
+          });
+        },
+      },
+      {
+        pattern: /^When the formal spec audit runs with an unmodeled single-flight cache module$/,
+        run: ({ world }) => {
+          world.auditViolations = auditFormalSpecs({
+            cfgFiles: ["Sample.cfg", "SampleBroken.cfg"],
+            checks: [
+              { config: "Sample.cfg", expectedExitCode: 0, expectedStatus: "ok", spec: "Sample.tla" },
+              {
+                config: "SampleBroken.cfg",
+                expectedExitCode: 12,
+                expectedName: "Safety",
+                expectedStatus: "invariant",
+                spec: "Sample.tla",
+              },
+            ],
+            conformanceSources: ['verifyConformance("Sample", trace)'],
+            singleFlightSourcePaths: ["web/src/server/services/unmodeled-cache.ts"],
+            specFiles: ["Sample.tla"],
+            specSources: ["\\* Production code: web/src/server/services/other.ts"],
           });
         },
       },

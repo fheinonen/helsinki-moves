@@ -111,12 +111,20 @@ export function evaluateFormalCheck(check, actual) {
 }
 
 export function auditFormalSpecs(input) {
-  const { specFiles, cfgFiles, conformanceSources, checks = FORMAL_CHECKS } = input;
+  const {
+    specFiles,
+    cfgFiles,
+    conformanceSources,
+    checks = FORMAL_CHECKS,
+    singleFlightSourcePaths = [],
+    specSources = [],
+  } = input;
   const violations = [];
   const specSet = new Set(specFiles);
   const cfgSet = new Set(cfgFiles);
   const registeredCfgs = new Set();
   const combinedConformance = conformanceSources.join("\n");
+  const combinedSpecs = specSources.join("\n");
 
   for (const check of checks) {
     registeredCfgs.add(check.config);
@@ -176,6 +184,16 @@ export function auditFormalSpecs(input) {
         config: spec,
         message: `spec "${spec}" has no runtime everystate conform() test in web/tests/unit/`,
         spec,
+      });
+    }
+  }
+
+  for (const sourcePath of singleFlightSourcePaths) {
+    if (!combinedSpecs.includes(sourcePath)) {
+      violations.push({
+        config: sourcePath,
+        message: `single-flight cache module "${sourcePath}" is not referenced by any .tla spec in web/specs/`,
+        spec: sourcePath,
       });
     }
   }

@@ -28,6 +28,7 @@ function createCleanSnapshot(): TestHygieneSnapshot {
         content: `
 import { test, expect } from "@playwright/test";
 import { definePlaywrightFeature } from "@tests/helpers/playwright-bdd-runner";
+import { installFixedNow } from "@tests/helpers/install-fixed-now";
 definePlaywrightFeature(test, \`
 Feature: Visual
   Scenario: Matches baseline
@@ -36,8 +37,8 @@ Feature: Visual
 \`, {
   createWorld: async () => ({}),
   stepDefinitions: [
-    { pattern: /^When the app opens$/, run: async ({ fixtures }) => { void fixtures; } },
-    { pattern: /^Then it matches the baseline$/, run: async ({ fixtures }) => { await expect(fixtures.page).toHaveScreenshot("app-shell-desktop.png"); } },
+    { pattern: /^When the app opens$/, run: async ({ fixtures }) => { await installFixedNow(fixtures.page, 1); await fixtures.page.route("**/api/**", () => undefined); } },
+    { pattern: /^Then it matches the baseline$/, run: async ({ fixtures }) => { await expect(fixtures.page).toHaveScreenshot("app-shell-desktop.png"); await expect(fixtures.page).toHaveScreenshot("app-shell-mobile.png"); } },
   ],
 });
 `,
@@ -60,7 +61,10 @@ Feature: Visual
     smokeFiles: [],
     snapshotDirs: [
       {
-        files: ["app-shell-desktop-chromium-linux.png"],
+        files: [
+          "app-shell-desktop-chromium-linux.png",
+          "app-shell-mobile-chromium-linux.png",
+        ],
         path: "web/tests/e2e/ui-visual-regression.spec.ts-snapshots",
       },
     ],
@@ -142,6 +146,18 @@ Feature: CI test hygiene guard
     Then the hygiene audit reports violation code "legacy-test-file" for "cli/tests/bdd/fallback_test.go"
     And the hygiene audit reports violation code "unpaired-cli-bdd" for "cli/tests/bdd/orphan.scenarios.txt"
     And the hygiene audit reports violation code "no-production-import" for "cli/tests/bdd/readme_contract.bdd_test.go"
+
+  Scenario: Visual regression spec missing mobile viewport or deterministic mocks fails the audit
+    Given a clean test suite snapshot
+    And the visual regression spec drops mobile viewport and deterministic helpers
+    When the test hygiene audit runs
+    Then the hygiene audit reports violation code "visual-regression-contract" for "web/tests/e2e/ui-visual-regression.spec.ts"
+
+  Scenario: Gherkin steps leaking JavaScript function call syntax fail the audit
+    Given a clean test suite snapshot
+    And a unit test leaks a method call inside a scenario step
+    When the test hygiene audit runs
+    Then the hygiene audit reports violation code "gherkin-code-leak" for "web/tests/unit/leaked-step.bdd.test.ts"
   `,
   {
     createWorld: () => ({ snapshot: createCleanSnapshot() }),
@@ -301,6 +317,63 @@ Feature: Skipped
               path: "cli/tests/bdd/readme_contract.scenarios.txt",
             }
           );
+        },
+      },
+      {
+        pattern: /^Given the visual regression spec drops mobile viewport and deterministic helpers$/,
+        run: ({ world }) => {
+          world.snapshot.e2eFiles = [
+            {
+              content: `
+import { test, expect } from "@playwright/test";
+import { definePlaywrightFeature } from "@tests/helpers/playwright-bdd-runner";
+definePlaywrightFeature(test, \`
+Feature: Visual
+  Scenario: Matches desktop
+    When opened
+    Then matches
+\`, {
+  createWorld: async () => ({}),
+  stepDefinitions: [
+    { pattern: /^When opened$/, run: async ({ fixtures }) => { void fixtures; } },
+    { pattern: /^Then matches$/, run: async ({ fixtures }) => { await expect(fixtures.page).toHaveScreenshot("app-shell-desktop.png"); } },
+  ],
+});
+`,
+              path: "web/tests/e2e/ui-visual-regression.spec.ts",
+            },
+          ];
+          world.snapshot.snapshotDirs = [
+            {
+              files: ["app-shell-desktop-chromium-linux.png"],
+              path: "web/tests/e2e/ui-visual-regression.spec.ts-snapshots",
+            },
+          ];
+        },
+      },
+      {
+        pattern: /^Given a unit test leaks a method call inside a scenario step$/,
+        run: ({ world }) => {
+          world.snapshot.unitFiles.push({
+            content: `
+import { test } from "vitest";
+import { defineFeature } from "@tests/helpers/bdd-runner";
+import { createAppStore } from "@client/app/app-store";
+defineFeature(test, \`
+Feature: Leaky
+  Scenario: Leaks code call
+    When clearFilters() is invoked
+    Then state is reset
+\`, {
+  createWorld: () => ({ store: createAppStore() }),
+  stepDefinitions: [
+    { pattern: /^When clearFilters\\(\\) is invoked$/, run: ({ world }) => { void world; } },
+    { pattern: /^Then state is reset$/, run: ({ assert }) => { assert.equal(1, 1); } },
+  ],
+});
+`,
+            path: "web/tests/unit/leaked-step.bdd.test.ts",
+          });
         },
       },
       {

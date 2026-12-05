@@ -105,7 +105,7 @@ The running app is the TypeScript client and Hono API in `web/`.
 - `web/src/shared/` holds domain types and contracts. `web/tsconfig.json` enables TypeScript `strict`.
 - `web/api/` holds the Vercel route entrypoints.
 - `web/specs/` holds TLA+ formal specifications verified with `everystate`.
-- Import rules are in [web/src/README.md](web/src/README.md).
+- Layer import and complexity boundaries are enforced by `npm run lint` (`web/tools/check-architecture.mjs`).
 - `cli/` is the Go CLI.
 
 ## API

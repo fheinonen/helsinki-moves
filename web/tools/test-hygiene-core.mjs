@@ -156,6 +156,15 @@ function auditBddPatterns(file, violations) {
     });
   }
   const phrases = parseGherkinPhrases(block.featureText);
+  for (const phrase of phrases) {
+    if (/(?<!\\)\b[a-z][A-Za-z0-9]*\(\)/.test(phrase)) {
+      violations.push({
+        code: "gherkin-code-leak",
+        file: file.path,
+        message: `scenario step leaks code call syntax: "${phrase}"`,
+      });
+    }
+  }
   for (const rawPattern of patterns) {
     if (!matchesAnyPhrase(rawPattern, phrases)) {
       violations.push({
@@ -257,6 +266,38 @@ function auditSnapshotDirs(snapshotDirs, e2eFiles, violations) {
   }
 }
 
+function auditVisualRegressionContract(e2eFiles, violations) {
+  const visualSpec = e2eFiles.find(
+    (file) => file.path === "web/tests/e2e/ui-visual-regression.spec.ts"
+  );
+  if (!visualSpec) return;
+
+  const stems = [...visualSpec.content.matchAll(SCREENSHOT_CALL_PATTERN)].map((match) =>
+    match[1].toLowerCase()
+  );
+  if (!stems.some((stem) => stem.includes("desktop")) || !stems.some((stem) => stem.includes("mobile"))) {
+    violations.push({
+      code: "visual-regression-contract",
+      file: visualSpec.path,
+      message: "visual regression spec must cover both desktop and mobile viewports",
+    });
+  }
+  if (!visualSpec.content.includes("installFixedNow")) {
+    violations.push({
+      code: "visual-regression-contract",
+      file: visualSpec.path,
+      message: "visual regression spec must install deterministic clock via installFixedNow",
+    });
+  }
+  if (!visualSpec.content.includes("page.route(")) {
+    violations.push({
+      code: "visual-regression-contract",
+      file: visualSpec.path,
+      message: "visual regression spec must mock API responses via page.route",
+    });
+  }
+}
+
 function auditUnusedHelpers(helperFiles, allWebFiles, violations) {
   for (const helper of helperFiles) {
     const stem = helper.path.split("/").pop()?.replace(/\.ts$/, "") ?? "";
@@ -344,6 +385,7 @@ export function auditTestHygiene(snapshot) {
     auditPlaywrightFile(file, violations);
   }
   auditSnapshotDirs(snapshot.snapshotDirs, snapshot.e2eFiles, violations);
+  auditVisualRegressionContract(snapshot.e2eFiles, violations);
   const allWebFiles = [
     ...snapshot.unitFiles,
     ...snapshot.e2eFiles,

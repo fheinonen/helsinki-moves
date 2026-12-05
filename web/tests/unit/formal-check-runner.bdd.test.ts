@@ -1,6 +1,7 @@
 import { test } from "vitest";
 import { defineFeature } from "@tests/helpers/bdd-runner";
 import {
+  auditFormalSpecs,
   evaluateFormalCheck,
   FORMAL_CHECKS,
   parseEverystateJson,
@@ -9,6 +10,7 @@ import {
 } from "../../tools/formal-check-core.mjs";
 
 interface World {
+  auditViolations?: FormalCheckViolation[];
   check?: FormalCheckDefinition;
   parsed?: ReturnType<typeof parseEverystateJson>;
   violation?: FormalCheckViolation | null;
@@ -43,6 +45,20 @@ Feature: Everystate formal check runner evaluation
     Given the formal check definition for DeparturesLifecycleBrokenVoice.cfg
     When an everystate run exits 12 with status invariant and name OtherProperty
     Then a formal check violation is reported matching expected property "ConsistentBoardWriter"
+
+  Scenario: Complete formal spec inventory passes the completeness audit
+    When the formal spec audit runs on a complete spec set
+    Then the formal spec audit reports 0 violations
+
+  Scenario: Spec missing broken mutation, unregistered cfg, or missing conformance fails the audit
+    When the formal spec audit runs on an incomplete spec set
+    Then the formal spec audit reports a violation matching broken-mutation
+    And the formal spec audit reports a violation matching not registered
+    And the formal spec audit reports a violation matching conform\\(\\)
+
+  Scenario: Unmodeled single-flight cache module fails the formal spec audit
+    When the formal spec audit runs with an unmodeled single-flight cache module
+    Then the formal spec audit reports a violation matching single-flight cache module
   `,
   {
     createWorld: () => ({}),
@@ -109,6 +125,81 @@ Feature: Everystate formal check runner evaluation
         pattern: /^Then a formal check violation is reported matching (.+)$/,
         run: ({ args, assert, world }) => {
           assert.match(world.violation?.message ?? "", new RegExp(args[0]));
+        },
+      },
+      {
+        pattern: /^When the formal spec audit runs on a complete spec set$/,
+        run: ({ world }) => {
+          world.auditViolations = auditFormalSpecs({
+            cfgFiles: ["Sample.cfg", "SampleBroken.cfg"],
+            checks: [
+              { config: "Sample.cfg", expectedExitCode: 0, expectedStatus: "ok", spec: "Sample.tla" },
+              {
+                config: "SampleBroken.cfg",
+                expectedExitCode: 12,
+                expectedName: "Safety",
+                expectedStatus: "invariant",
+                spec: "Sample.tla",
+              },
+            ],
+            conformanceSources: ['verifyConformance("Sample", trace)'],
+            specFiles: ["Sample.tla"],
+          });
+        },
+      },
+      {
+        pattern: /^When the formal spec audit runs on an incomplete spec set$/,
+        run: ({ world }) => {
+          world.auditViolations = auditFormalSpecs({
+            cfgFiles: ["Sample.cfg", "Orphan.cfg"],
+            checks: [
+              { config: "Sample.cfg", expectedExitCode: 0, expectedStatus: "ok", spec: "Sample.tla" },
+            ],
+            conformanceSources: [],
+            specFiles: ["Sample.tla"],
+          });
+        },
+      },
+      {
+        pattern: /^When the formal spec audit runs with an unmodeled single-flight cache module$/,
+        run: ({ world }) => {
+          world.auditViolations = auditFormalSpecs({
+            cfgFiles: ["Sample.cfg", "SampleBroken.cfg"],
+            checks: [
+              { config: "Sample.cfg", expectedExitCode: 0, expectedStatus: "ok", spec: "Sample.tla" },
+              {
+                config: "SampleBroken.cfg",
+                expectedExitCode: 12,
+                expectedName: "Safety",
+                expectedStatus: "invariant",
+                spec: "Sample.tla",
+              },
+            ],
+            conformanceSources: ['verifyConformance("Sample", trace)'],
+            singleFlightSourcePaths: ["web/src/server/services/unmodeled-cache.ts"],
+            specFiles: ["Sample.tla"],
+            specSources: ["\\* Production code: web/src/server/services/other.ts"],
+          });
+        },
+      },
+      {
+        pattern: /^Then the formal spec audit reports (\d+) violations$/,
+        run: ({ args, assert, world }) => {
+          assert.equal(world.auditViolations?.length, Number(args[0]));
+        },
+      },
+      {
+        pattern: /^Then the formal spec audit reports a violation matching (.+)$/,
+        run: ({ args, assert, world }) => {
+          const matcher = new RegExp(args[0]);
+          const found = Boolean(
+            world.auditViolations?.some((item) => matcher.test(item.message))
+          );
+          assert.equal(
+            found,
+            true,
+            `Expected formal audit violation matching ${args[0]}, got ${JSON.stringify(world.auditViolations)}`
+          );
         },
       },
     ],

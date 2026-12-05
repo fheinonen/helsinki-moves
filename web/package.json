@@ -40,16 +40,16 @@
     "typecheck": "tsc --noEmit --pretty false -p tsconfig.json && tsc --noEmit --pretty false -p tsconfig.server.json && tsc --noEmit --pretty false -p tsconfig.tests.json"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
-    "everystate": "^0.4.1",
+    "everystate": "^0.4.6",
     "jsdom": "^31.0.1",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8",
+    "vite": "^8.4.1",
     "vitest": "^5.0.5"
   },
   "dependencies": {
-    "hono": "^4.13.22"
+    "hono": "^4.13.23"
   }
 }

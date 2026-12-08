@@ -6,7 +6,7 @@ const DEFAULT_CAPTURE_TIMESLICE_MS = 250;
 const DEFAULT_POST_STOP_GRACE_MS = 250;
 const DEFAULT_FILE_NAME_ROOT = "voice-query";
 const DEFAULT_MIME_TYPE = "audio/webm";
-export const PREFERRED_VOICE_MICROPHONE_CONSTRAINTS: MediaStreamConstraints = {
+const PREFERRED_VOICE_MICROPHONE_CONSTRAINTS: MediaStreamConstraints = {
   audio: {
     autoGainControl: { ideal: true },
     channelCount: { ideal: 1 },

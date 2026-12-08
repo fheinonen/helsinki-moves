@@ -1,6 +1,6 @@
 import { parseWalkRoute, type WalkRequest, type WalkRoute } from "@shared/domain/walk-route";
 
-export function walkUrl(request: WalkRequest): string {
+function walkUrl(request: WalkRequest): string {
   const params = new URLSearchParams({
     lat: String(request.lat),
     lon: String(request.lon),

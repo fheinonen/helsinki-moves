@@ -1,4 +1,3 @@
-import type { AppController } from "@client/app/app-controller";
 import { scrollMapIntoView } from "@client/features/map/map-chrome";
 import { createTransferWalkMapView } from "@client/features/ride/transfer-walk-map-view";
 import { fetchTransfers, type TransfersFetcher } from "@client/services/transfers-client";
@@ -16,6 +15,18 @@ import {
   type TransfersResponse,
 } from "@shared/domain/transfer";
 import { formatWalkMinutes, type WalkRequest, type WalkRoute } from "@shared/domain/walk-route";
+
+export interface RideTransfersAppController {
+  setRideTransfer(input: { mode: Mode | null; tripId: string | null }): void;
+  startRide(input: {
+    boardedStopId?: string | null;
+    destination?: string | null;
+    destinationColor?: string | null;
+    exitStopId?: string | null;
+    line?: string | null;
+    tripId: string;
+  }): void;
+}
 
 const TRANSFERS_POLL_MS = 15_000;
 const MODE_LABELS: Record<Mode, string> = {
@@ -45,7 +56,7 @@ export interface RideTransfersController {
 }
 
 interface CreateRideTransfersControllerInput {
-  controller: AppController;
+  controller: RideTransfersAppController;
   destinationColorFor(destination: string): string;
   documentRef: Document;
   fetchTransfers?: TransfersFetcher;
@@ -506,7 +517,7 @@ export function createRideTransfersController(
       const list = documentRef.createElement("div");
       list.className = "ride-transfers__list";
       evaluated.forEach((item, index) => {
-        const color = rowColors[index];
+        const color = rowColors[index] ?? "";
         list.appendChild(
           buildTransferRow({
             color,

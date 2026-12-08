@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import type { Hono } from "hono";
 import { DeparturesService } from "../services/digitransit/departures-service.js";
 import { validateDeparturesRequest } from "../validation/departures-schema.js";
 import type {

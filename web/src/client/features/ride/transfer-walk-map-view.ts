@@ -38,10 +38,14 @@ export interface TransferWalkMapView {
 }
 
 function extentOf(points: readonly GeoPoint[]): MapExtent {
-  let east = points[0].lon;
-  let north = points[0].lat;
-  let south = points[0].lat;
-  let west = points[0].lon;
+  const first = points[0];
+  if (!first) {
+    return { east: 0, north: 0, south: 0, west: 0 };
+  }
+  let east = first.lon;
+  let north = first.lat;
+  let south = first.lat;
+  let west = first.lon;
   for (const point of points) {
     east = Math.max(east, point.lon);
     north = Math.max(north, point.lat);

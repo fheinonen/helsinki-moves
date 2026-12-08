@@ -14,9 +14,9 @@ export interface MapPoint {
   readonly y: number;
 }
 
-export const MAP_MIN_ZOOM = 1;
-export const MAP_MAX_ZOOM = 4;
-export const MAP_ZOOM_STEP = 1.5;
+const MAP_MIN_ZOOM = 1;
+const MAP_MAX_ZOOM = 4;
+const MAP_ZOOM_STEP = 1.5;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -38,7 +38,7 @@ export function isDefaultMapCamera(camera: MapCamera): boolean {
   );
 }
 
-export function clampMapCamera(camera: MapCamera, viewport: MapViewport): MapCamera {
+function clampMapCamera(camera: MapCamera, viewport: MapViewport): MapCamera {
   const zoom = clamp(camera.zoom, MAP_MIN_ZOOM, MAP_MAX_ZOOM);
   const maxPanX = Math.max(0, ((zoom - 1) * Math.max(0, viewport.width)) / 2);
   const maxPanY = Math.max(0, ((zoom - 1) * Math.max(0, viewport.height)) / 2);

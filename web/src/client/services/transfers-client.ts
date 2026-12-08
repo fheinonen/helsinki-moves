@@ -1,3 +1,4 @@
+import { parseTransfersResponse } from "@shared/contracts/response-parsers";
 import type { Mode } from "@shared/domain/mode";
 import type { TransfersResponse } from "@shared/domain/transfer";
 
@@ -48,5 +49,5 @@ export async function fetchTransfers(input: FetchTransfersInput): Promise<Transf
   if (!response.ok) {
     return null;
   }
-  return (await response.json()) as TransfersResponse;
+  return parseTransfersResponse(await response.json());
 }

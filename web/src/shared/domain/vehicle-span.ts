@@ -37,8 +37,12 @@ function nearestIndex(line: readonly GeoPoint[], point: GeoPoint): number {
   let best = 0;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (let index = 0; index < line.length; index += 1) {
-    const lat = line[index].lat - point.lat;
-    const lon = line[index].lon - point.lon;
+    const entry = line[index];
+    if (!entry) {
+      continue;
+    }
+    const lat = entry.lat - point.lat;
+    const lon = entry.lon - point.lon;
     const distance = lat * lat + lon * lon;
     if (distance < bestDistance) {
       best = index;
@@ -60,10 +64,14 @@ function dedupePoints(points: readonly GeoPoint[]): GeoPoint[] {
 }
 
 function spanBounds(points: readonly GeoPoint[]): Pick<VehicleSpanFrame, "east" | "north" | "south" | "west"> {
-  let east = points[0].lon;
-  let north = points[0].lat;
-  let south = points[0].lat;
-  let west = points[0].lon;
+  const first = points[0];
+  if (!first) {
+    return { east: 0, north: 0, south: 0, west: 0 };
+  }
+  let east = first.lon;
+  let north = first.lat;
+  let south = first.lat;
+  let west = first.lon;
   for (const point of points) {
     east = Math.max(east, point.lon);
     north = Math.max(north, point.lat);
@@ -73,7 +81,7 @@ function spanBounds(points: readonly GeoPoint[]): Pick<VehicleSpanFrame, "east" 
   return { east, north, south, west };
 }
 
-export function clipLineToSpan(line: readonly GeoPoint[], opened: GeoPoint, stop: GeoPoint): readonly GeoPoint[] {
+function clipLineToSpan(line: readonly GeoPoint[], opened: GeoPoint, stop: GeoPoint): readonly GeoPoint[] {
   if (line.length < 2) {
     return [opened, stop];
   }

@@ -1,15 +1,24 @@
-import type { AppController } from "@client/app/app-controller";
-import type { AppState } from "@client/app/app-store";
+import type { Stop } from "@shared/domain/stop";
+
+export interface StopSelectorController {
+  setSelectedStop(stopId: string | null): Promise<void>;
+}
+
+export interface StopSelectorState {
+  filters: { stopId: string | null };
+  selectedStopId: string | null;
+  stops: Stop[];
+}
 
 interface CreateStopSelectorViewOptions {
-  controller: AppController;
+  controller: StopSelectorController;
   documentRef: Document;
 }
 
 export interface StopSelectorView {
   cleanup(): void;
   element: HTMLElement;
-  sync(state: AppState): void;
+  sync(state: StopSelectorState): void;
 }
 
 interface StopSelectorIds {
@@ -21,13 +30,13 @@ interface StopSelectorIds {
 
 let nextStopSelectorId = 0;
 
-function buildStopOptionsSignature(state: AppState): string {
+function buildStopOptionsSignature(state: StopSelectorState): string {
   return state.stops
     .map((stop) => `${stop.id}:${stop.name}:${stop.distanceMeters}`)
     .join("\u001f");
 }
 
-function getSelectedStopId(state: AppState): string {
+function getSelectedStopId(state: StopSelectorState): string {
   return state.filters.stopId || state.selectedStopId || "";
 }
 
@@ -42,7 +51,7 @@ function createStopSelectorIds(): StopSelectorIds {
   };
 }
 
-function formatStopLabel(stop: AppState["stops"][number]): string {
+function formatStopLabel(stop: Stop): string {
   return `${stop.name} (${stop.distanceMeters} m)`;
 }
 
@@ -71,7 +80,7 @@ function moveFocus(menu: HTMLElement, direction: 1 | -1): void {
   const active = menu.ownerDocument.activeElement;
   const currentIndex = options.indexOf(active as HTMLButtonElement);
   const nextIndex = (currentIndex + direction + options.length) % options.length;
-  options[nextIndex].focus();
+  options[nextIndex]?.focus();
 }
 
 function reconcileStopOptions(input: {
@@ -79,7 +88,7 @@ function reconcileStopOptions(input: {
   documentRef: Document;
   menu: HTMLElement;
   onSelect(stopId: string): void;
-  state: AppState;
+  state: StopSelectorState;
 }): void {
   const { buttonsById, documentRef, menu, onSelect, state } = input;
   const selectedStopId = getSelectedStopId(state);
@@ -114,7 +123,7 @@ function reconcileStopOptions(input: {
   }
 }
 
-function resolveSelectedStop(state: AppState, selectedStopId: string) {
+function resolveSelectedStop(state: StopSelectorState, selectedStopId: string) {
   return state.stops.find((stop) => stop.id === selectedStopId) || state.stops[0] || null;
 }
 

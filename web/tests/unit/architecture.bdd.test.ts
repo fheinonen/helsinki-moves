@@ -46,6 +46,18 @@ Feature: Architecture boundary and complexity enforcement
     And a source function exceeds cyclomatic complexity 4
     When the architecture audit runs with max complexity 4
     Then the architecture audit reports code "cyclomatic-complexity" for "web/src/shared/domain/complex.ts"
+
+  Scenario: Lower client modules importing from app layer fail the audit
+    Given a clean layered source snapshot
+    And a client service imports from the client app layer
+    When the architecture audit runs
+    Then the architecture audit reports code "client-layer-direction" for "web/src/client/services/upward.ts"
+
+  Scenario: Circular imports between modules fail the audit
+    Given a clean layered source snapshot
+    And two shared modules import each other in a cycle
+    When the architecture audit runs
+    Then the architecture audit reports code "circular-dependency" for "web/src/shared/domain/cycle-a.ts"
   `,
   {
     createWorld: () => ({ files: [] }),
@@ -127,6 +139,30 @@ export function branchy(a: boolean, b: boolean, c: boolean, d: boolean): number 
 `,
             path: "web/src/shared/domain/complex.ts",
           });
+        },
+      },
+      {
+        pattern: /^Given a client service imports from the client app layer$/,
+        run: ({ world }) => {
+          world.files.push({
+            content: 'import type { AppStore } from "@client/app/app-store";\nexport type S = AppStore;\n',
+            path: "web/src/client/services/upward.ts",
+          });
+        },
+      },
+      {
+        pattern: /^Given two shared modules import each other in a cycle$/,
+        run: ({ world }) => {
+          world.files.push(
+            {
+              content: 'import { b } from "./cycle-b.js";\nexport const a = () => b();\n',
+              path: "web/src/shared/domain/cycle-a.ts",
+            },
+            {
+              content: 'import { a } from "./cycle-a.js";\nexport const b = () => a();\n',
+              path: "web/src/shared/domain/cycle-b.ts",
+            }
+          );
         },
       },
       {

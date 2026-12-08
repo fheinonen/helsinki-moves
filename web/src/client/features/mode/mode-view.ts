@@ -83,8 +83,11 @@ export function renderModeSelector(options: RenderModeSelectorOptions): () => vo
     }
 
     if (nextIndex >= 0) {
-      event.preventDefault();
       const nextMode = modeList[nextIndex];
+      if (!nextMode) {
+        return;
+      }
+      event.preventDefault();
       controller.setMode(nextMode);
       buttons.get(nextMode)?.focus();
     }

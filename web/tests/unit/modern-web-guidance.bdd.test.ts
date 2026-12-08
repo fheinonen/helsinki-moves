@@ -14,7 +14,9 @@ import { defineFeature } from "@tests/helpers/bdd-runner";
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 interface World {
+  csp?: string;
   css?: string;
+  hasInlineScript?: boolean;
   head?: HTMLElement;
   map?: HTMLElement;
   root?: HTMLElement;
@@ -146,6 +148,11 @@ Feature: Modern web guidance
     Then the route graphic is named Route to Kamppi
     And the stop marker is an image named Kamppi
     And the vehicle marker is hidden from assistive technology
+
+  Scenario: Deployment Content-Security-Policy matches production HTML without stale allowlists
+    When the deployment CSP and production document are read
+    Then the CSP allows no external font hosts
+    And the CSP carries no inline script hash when the document has no inline scripts
   `,
   {
     createWorld: () => ({}),
@@ -290,6 +297,36 @@ Feature: Modern web guidance
         pattern: /^Then the vehicle marker is hidden from assistive technology$/,
         run: ({ assert, world }) => {
           assert.equal(world.map?.querySelector("[data-vehicle-marker]")?.getAttribute("aria-hidden"), "true");
+        },
+      },
+      {
+        pattern: /^When the deployment CSP and production document are read$/,
+        run: ({ world }) => {
+          const vercelConfig = JSON.parse(
+            fs.readFileSync(path.join(webRoot, "vercel.json"), "utf8")
+          ) as { headers?: Array<{ headers?: Array<{ key: string; value: string }> }> };
+          const cspHeader = vercelConfig.headers
+            ?.flatMap((rule) => rule.headers ?? [])
+            .find((header) => header.key === "Content-Security-Policy");
+          world.csp = cspHeader?.value ?? "";
+          const html = fs.readFileSync(path.join(webRoot, "index.html"), "utf8");
+          const parsed = new DOMParser().parseFromString(html, "text/html");
+          world.hasInlineScript = [...parsed.querySelectorAll("script")].some(
+            (script) => !script.getAttribute("src") && Boolean((script.textContent || "").trim())
+          );
+        },
+      },
+      {
+        pattern: /^Then the CSP allows no external font hosts$/,
+        run: ({ assert, world }) => {
+          assert.equal(/fonts\.googleapis|fonts\.gstatic/i.test(world.csp ?? ""), false);
+        },
+      },
+      {
+        pattern: /^Then the CSP carries no inline script hash when the document has no inline scripts$/,
+        run: ({ assert, world }) => {
+          assert.equal(world.hasInlineScript, false);
+          assert.equal(/sha256-/i.test(world.csp ?? ""), false);
         },
       },
     ],

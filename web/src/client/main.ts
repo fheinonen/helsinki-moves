@@ -5,10 +5,20 @@ import { createBrowserVoiceRecorder } from "@client/features/voice/browser-voice
 import { detectVoiceCapability } from "@client/features/voice/voice-capability";
 import { createBrowserVoiceTypedFallbackPrompt } from "@client/features/voice/voice-typed-fallback";
 import { bootstrapApp } from "@client/app/bootstrap";
+import { installClientErrorReporter } from "@client/services/client-error-reporter";
 import { createBrowserDeparturesClient } from "@client/services/departures-client";
 import { createBrowserGeocodeClient } from "@client/services/geocode-client";
 import { createBrowserLocationService } from "@client/services/location-service";
 import { createBrowserSpeechTranscribeClient } from "@client/services/speech-transcribe-client";
+
+installClientErrorReporter({
+  fetchImpl: window.fetch.bind(window),
+  sendBeacon:
+    typeof navigator.sendBeacon === "function"
+      ? navigator.sendBeacon.bind(navigator)
+      : undefined,
+  windowRef: window,
+});
 
 const root = document.querySelector<HTMLElement>("#app");
 

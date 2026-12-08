@@ -1,0 +1,24 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "src/client/main.ts",
+    "src/server/app.ts",
+    "api/**/*.ts",
+    "tools/*.mjs"
+  ],
+  "project": [
+    "src/**/*.ts",
+    "api/**/*.ts",
+    "tests/**/*.ts",
+    "tools/**/*.mjs"
+  ],
+  "ignoreBinaries": [
+    "go"
+  ],
+  "ignoreDependencies": [
+    "@babel/parser"
+  ],
+  "exclude": [
+    "types"
+  ]
+}

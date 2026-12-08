@@ -12,8 +12,10 @@ import {
   type FilterOption,
   type FilterState,
 } from "@shared/domain/filter";
+import type { Coordinates } from "@shared/domain/coordinates";
 import type { VoiceAvailability, VoicePhase } from "@client/features/voice/voice-capability";
 
+export type { Coordinates };
 export type ThemeMode = "dark" | "light";
 export type LoadState =
   | "error"
@@ -22,11 +24,6 @@ export type LoadState =
   | "location-denied"
   | "location-unavailable"
   | "ready";
-
-export interface Coordinates {
-  lat: number;
-  lon: number;
-}
 
 export interface RideSelectionState {
   boardedStopId: string | null;
@@ -37,6 +34,46 @@ export interface RideSelectionState {
   transferMode: Mode | null;
   transferTripId: string | null;
   tripId: string | null;
+}
+
+export type RidePhase =
+  | { readonly kind: "inactive" }
+  | {
+      readonly boardedStopId: string | null;
+      readonly destination: string | null;
+      readonly destinationColor: string | null;
+      readonly exit:
+        | null
+        | {
+            readonly stopId: string;
+            readonly transfer: null | { readonly mode: Mode | null; readonly tripId: string };
+          };
+      readonly kind: "active";
+      readonly line: string | null;
+      readonly tripId: string;
+    };
+
+export function deriveRidePhase(ride: RideSelectionState): RidePhase {
+  if (!ride.tripId) {
+    return { kind: "inactive" };
+  }
+  const exit = ride.exitStopId
+    ? {
+        stopId: ride.exitStopId,
+        transfer: ride.transferTripId
+          ? { mode: ride.transferMode, tripId: ride.transferTripId }
+          : null,
+      }
+    : null;
+  return {
+    boardedStopId: ride.boardedStopId,
+    destination: ride.destination,
+    destinationColor: ride.destinationColor,
+    exit,
+    kind: "active",
+    line: ride.line,
+    tripId: ride.tripId,
+  };
 }
 
 export interface StartRideInput {
@@ -134,6 +171,25 @@ function normalizeOptionalId(value: string | null | undefined): string | null {
   return normalized || null;
 }
 
+function normalizeRideSelection(ride: Partial<RideSelectionState> | undefined): RideSelectionState {
+  const tripId = normalizeOptionalId(ride?.tripId);
+  if (!tripId) {
+    return createEmptyRideSelection();
+  }
+  const exitStopId = normalizeOptionalId(ride?.exitStopId);
+  const transferTripId = exitStopId ? normalizeOptionalId(ride?.transferTripId) : null;
+  return {
+    boardedStopId: normalizeOptionalId(ride?.boardedStopId),
+    destination: normalizeOptionalId(ride?.destination),
+    destinationColor: normalizeOptionalId(ride?.destinationColor),
+    exitStopId,
+    line: normalizeOptionalId(ride?.line),
+    transferMode: transferTripId ? (ride?.transferMode ?? null) : null,
+    transferTripId,
+    tripId,
+  };
+}
+
 function readStopAnchor(stops: Stop[], selectedStopId: string | null): Coordinates | null {
   const selected = stops.find((stop) => stop.id === selectedStopId);
   if (!selected || selected.lat == null || selected.lon == null) {
@@ -203,9 +259,11 @@ function createStore(initialState: AppState): AppStateStore {
 }
 
 export function createAppStore(initialState: Partial<AppState> = {}): AppStore {
+  const base = createInitialState();
   const store = createStore({
-    ...createInitialState(),
+    ...base,
     ...initialState,
+    ride: normalizeRideSelection(initialState.ride ?? base.ride),
   });
 
   return {
@@ -270,23 +328,15 @@ export function createAppStore(initialState: Partial<AppState> = {}): AppStore {
       }));
     },
     restoreRideSelection(input) {
-      const tripId = normalizeOptionalId(input.tripId);
-      const exitStopId = normalizeOptionalId(input.exitStopId);
-      const transferTripId = exitStopId ? normalizeOptionalId(input.transferTripId) : null;
       store.setState((state) => ({
         ...state,
-        ride: tripId
-          ? {
-              boardedStopId: normalizeOptionalId(input.boardedStopId),
-              destination: null,
-              destinationColor: null,
-              exitStopId,
-              line: null,
-              transferMode: transferTripId ? (input.transferMode ?? null) : null,
-              transferTripId,
-              tripId,
-            }
-          : createEmptyRideSelection(),
+        ride: normalizeRideSelection({
+          boardedStopId: input.boardedStopId,
+          exitStopId: input.exitStopId,
+          transferMode: input.transferMode ?? null,
+          transferTripId: input.transferTripId ?? null,
+          tripId: input.tripId,
+        }),
       }));
     },
     setActiveView(view) {
@@ -340,6 +390,9 @@ export function createAppStore(initialState: Partial<AppState> = {}): AppStore {
     setRideExitStop(stopId) {
       const normalizedStopId = normalizeOptionalId(stopId);
       store.setState((state) => {
+        if (!state.ride.tripId) {
+          return state;
+        }
         const unchanged = state.ride.exitStopId === normalizedStopId;
         return {
           ...state,
@@ -354,14 +407,19 @@ export function createAppStore(initialState: Partial<AppState> = {}): AppStore {
     },
     setRideTransfer(input) {
       const transferTripId = normalizeOptionalId(input.tripId);
-      store.setState((state) => ({
-        ...state,
-        ride: {
-          ...state.ride,
-          transferMode: transferTripId ? input.mode : null,
-          transferTripId,
-        },
-      }));
+      store.setState((state) => {
+        if (!state.ride.tripId || !state.ride.exitStopId) {
+          return state;
+        }
+        return {
+          ...state,
+          ride: {
+            ...state.ride,
+            transferMode: transferTripId ? input.mode : null,
+            transferTripId,
+          },
+        };
+      });
     },
     setSelectedStop(stopId) {
       const normalizedStopId = String(stopId || "").trim() || null;

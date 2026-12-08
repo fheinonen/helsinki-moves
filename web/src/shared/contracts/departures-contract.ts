@@ -1,15 +1,18 @@
-import { type Mode } from "../domain/mode.js";
-import { type Departure } from "../domain/departure.js";
-import { type FilterOption } from "../domain/filter.js";
-import { type Stop } from "../domain/stop.js";
+import type { Mode } from "../domain/mode.js";
+import type { Departure } from "../domain/departure.js";
+import type { FilterOption } from "../domain/filter.js";
+import type { Stop } from "../domain/stop.js";
+
+export type DeparturesOrigin =
+  | { readonly kind: "coords"; readonly lat: number; readonly lon: number; readonly stopId: string | null }
+  | { readonly kind: "stop"; readonly stopId: string };
 
 export interface DeparturesRequest {
   destinations: string[];
-  lat: number | null;
   lines: string[];
-  lon: number | null;
   mode: Mode;
-  stopId: string | null;
+  origin: DeparturesOrigin;
+  results: number | null;
 }
 
 export interface DeparturesErrorResponse {

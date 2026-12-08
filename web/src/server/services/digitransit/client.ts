@@ -13,11 +13,31 @@ import type { DigitransitService, NearbyStopNode, TripRideData } from "./types.j
 const DIGITRANSIT_ENDPOINT = "https://api.digitransit.fi/routing/v2/hsl/gtfs/v1";
 const DIGITRANSIT_TIMEOUT_MS = 7000;
 const NEARBY_STOPS_CACHE_TTL_MS = 60_000;
+const NEARBY_STOPS_CACHE_MAX_ENTRIES = 256;
 
 interface NearbyStopsCacheEntry {
   expiresAt: number;
   inFlight?: Promise<NearbyStopNode[]>;
   value?: NearbyStopNode[];
+}
+
+function pruneNearbyStopsCache(cache: Map<string, NearbyStopsCacheEntry>, currentTime: number): void {
+  for (const [key, entry] of cache.entries()) {
+    if (!entry.inFlight && entry.expiresAt <= currentTime) {
+      cache.delete(key);
+    }
+  }
+  while (cache.size > NEARBY_STOPS_CACHE_MAX_ENTRIES) {
+    const oldest = cache.entries().next();
+    if (oldest.done) {
+      break;
+    }
+    const [oldestKey, oldestEntry] = oldest.value;
+    if (oldestEntry.inFlight) {
+      break;
+    }
+    cache.delete(oldestKey);
+  }
 }
 
 const stopPointQuery = `
@@ -459,7 +479,16 @@ const ONE_DAY_MS = 86_400_000;
 const ACTIVE_BEFORE_MS = 30 * 60_000;
 const ACTIVE_AFTER_MS = 15 * 60_000;
 
-function readHelsinkiDateParts(timestampMs: number): Record<string, number> {
+interface HelsinkiDateParts {
+  day: number;
+  hour: number;
+  minute: number;
+  month: number;
+  second: number;
+  year: number;
+}
+
+function readHelsinkiDateParts(timestampMs: number): HelsinkiDateParts {
   const parts = new Intl.DateTimeFormat("en-GB", {
     day: "2-digit",
     hour: "2-digit",
@@ -476,7 +505,14 @@ function readHelsinkiDateParts(timestampMs: number): Record<string, number> {
       map[part.type] = Number(part.value);
     }
   }
-  return map;
+  return {
+    day: map.day ?? 1,
+    hour: map.hour ?? 0,
+    minute: map.minute ?? 0,
+    month: map.month ?? 1,
+    second: map.second ?? 0,
+    year: map.year ?? 1970,
+  };
 }
 
 function formatHelsinkiServiceDate(timestampMs: number): string {
@@ -528,8 +564,13 @@ function parseTripRideStop(
 }
 
 function distanceToRideWindow(stops: readonly RideStop[], nowMs: number): number {
-  const firstMs = Date.parse(stops[0].arrivalIso);
-  const lastMs = Date.parse(stops[stops.length - 1].arrivalIso);
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  if (!first || !last) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const firstMs = Date.parse(first.arrivalIso);
+  const lastMs = Date.parse(last.arrivalIso);
   if (nowMs >= firstMs - ACTIVE_BEFORE_MS && nowMs <= lastMs + ACTIVE_AFTER_MS) {
     return 0;
   }
@@ -595,11 +636,12 @@ function readTripRide(
     datedCandidates.some((list) => list.length > 0)
       ? pickBestStopList(datedCandidates, nowMs)
       : parseStopList(trip.stoptimes ?? trip.todayStoptimes, todayMidnight);
-  if (stops.length === 0) {
+  const lastStop = stops[stops.length - 1];
+  if (!lastStop) {
     return null;
   }
   return {
-    destination: trip.tripHeadsign?.trim() || stops[stops.length - 1].name,
+    destination: trip.tripHeadsign?.trim() || lastStop.name,
     line: trip.route?.shortName?.trim() || "",
     mode: parseRideMode(trip.route?.mode),
     route: (trip.pattern?.geometry ?? []).filter(isGeoPoint),
@@ -812,6 +854,9 @@ export function createDigitransitService(input: {
       const departuresByStopId = new Map<string, Departure[]>();
       query.aliases.forEach((alias, index) => {
         const stopId = stopIds[index];
+        if (!stopId) {
+          return;
+        }
         const stopData = data[alias] as
           | {
               platformCode?: string;
@@ -839,9 +884,12 @@ export function createDigitransitService(input: {
     },
     async getNearbyStops({ lat, lon, radius }) {
       const cacheKey = buildNearbyStopsCacheKey({ lat, lon, radius });
-      const cached = nearbyStopsCache.get(cacheKey);
       const currentTime = now();
+      pruneNearbyStopsCache(nearbyStopsCache, currentTime);
+      const cached = nearbyStopsCache.get(cacheKey);
       if (cached?.value && cached.expiresAt > currentTime) {
+        nearbyStopsCache.delete(cacheKey);
+        nearbyStopsCache.set(cacheKey, cached);
         return cached.value;
       }
       if (cached?.inFlight) {
@@ -863,6 +911,7 @@ export function createDigitransitService(input: {
           expiresAt: now() + nearbyStopsCacheTtlMs,
           value,
         });
+        pruneNearbyStopsCache(nearbyStopsCache, now());
         return value;
       });
 

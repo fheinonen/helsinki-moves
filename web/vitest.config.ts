@@ -19,6 +19,7 @@ export default defineConfig({
         "src/client/main.ts",
         "src/server/services/digitransit/types.ts",
         "src/shared/contracts/**/*.ts",
+        "src/shared/domain/coordinates.ts",
         "src/shared/domain/departure.ts",
         "src/shared/domain/stop.ts",
       ],

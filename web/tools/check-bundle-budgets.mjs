@@ -40,12 +40,11 @@ function readBundleAssets(distDir) {
 }
 
 function printSummary(summary) {
-  process.stdout.write(
-    [
-      `JS gzip: ${formatBytes(summary.jsGzipBytes)} / ${formatBytes(BUNDLE_BUDGETS.jsGzipBytes)}`,
-      `CSS gzip: ${formatBytes(summary.cssGzipBytes)} / ${formatBytes(BUNDLE_BUDGETS.cssGzipBytes)}`,
-    ].join("\n") + "\n"
-  );
+  const lines = [
+    `JS gzip: ${formatBytes(summary.jsGzipBytes)} / ${formatBytes(BUNDLE_BUDGETS.jsGzipBytes)}`,
+    `CSS gzip: ${formatBytes(summary.cssGzipBytes)} / ${formatBytes(BUNDLE_BUDGETS.cssGzipBytes)}`,
+  ].join("\n");
+  process.stdout.write(`${lines}\n`);
 }
 
 const assets = readBundleAssets(path.resolve(process.cwd(), "dist"));

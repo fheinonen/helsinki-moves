@@ -102,6 +102,9 @@ function progressAlongLine(line: readonly GeoPoint[], point: GeoPoint): number {
   for (let index = 0; index < line.length - 1; index += 1) {
     const from = line[index];
     const to = line[index + 1];
+    if (!from || !to) {
+      continue;
+    }
     const length = segmentLength(from, to);
     const projected = projectOntoSegment(point, from, to);
     if (projected.distSq < bestDistance) {
@@ -126,7 +129,8 @@ function findStopIndex(stops: readonly RideStop[], stopId: string | null | undef
 
 function findTimetableNextIndex(stops: readonly RideStop[], nowMs: number, floorIndex: number): number {
   for (let index = floorIndex; index < stops.length; index += 1) {
-    if (Date.parse(stops[index].arrivalIso) >= nowMs) {
+    const stop = stops[index];
+    if (stop && Date.parse(stop.arrivalIso) >= nowMs) {
       return index;
     }
   }
@@ -140,7 +144,11 @@ function findVehicleNextIndex(snapshot: RideSnapshot, vehicle: GeoPoint, floorIn
   }
   const vehicleProgress = progressAlongLine(line, vehicle);
   for (let index = floorIndex; index < snapshot.stops.length; index += 1) {
-    const stopProgress = progressAlongLine(line, snapshot.stops[index]);
+    const stop = snapshot.stops[index];
+    if (!stop) {
+      continue;
+    }
+    const stopProgress = progressAlongLine(line, stop);
     if (stopProgress > vehicleProgress + PASS_EPSILON) {
       return index;
     }
@@ -171,10 +179,10 @@ function buildExitSummary(
   nextStopIndex: number,
   nowMs: number,
 ): RideExitSummary | null {
-  if (exitIndex < 0 || exitIndex >= stops.length) {
+  const stop = exitIndex >= 0 ? stops[exitIndex] : undefined;
+  if (!stop) {
     return null;
   }
-  const stop = stops[exitIndex];
   const stopsRemaining = exitIndex < nextStopIndex ? 0 : exitIndex - nextStopIndex + 1;
   const minutesRemaining = stopsRemaining === 0 ? 0 : minutesUntilIso(stop.arrivalIso, nowMs);
   return {
@@ -211,7 +219,7 @@ export function computeRideProgress(
     : findTimetableNextIndex(stops, nowMs, boardedIndex);
   const status: RideStatus = nextStopIndex >= stops.length ? "arrived" : "active";
   const exitIndex = findStopIndex(stops, options.exitStopId);
-  const nextStop = status === "active" ? stops[nextStopIndex] : null;
+  const nextStop = status === "active" ? (stops[nextStopIndex] ?? null) : null;
 
   return {
     exit: buildExitSummary(stops, exitIndex, nextStopIndex, nowMs),
@@ -258,8 +266,9 @@ function resolveSpanOrigin(
   if (snapshot.vehicle) {
     return snapshot.vehicle;
   }
-  if (progress.nextStopIndex > 0 && snapshot.stops[progress.nextStopIndex - 1]) {
-    return snapshot.stops[progress.nextStopIndex - 1];
+  const previousStop = progress.nextStopIndex > 0 ? snapshot.stops[progress.nextStopIndex - 1] : undefined;
+  if (previousStop) {
+    return previousStop;
   }
   return snapshot.stops[0] ?? targetStop;
 }

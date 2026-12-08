@@ -9,15 +9,19 @@ export interface DestinationColorBook {
 
 export function createDestinationColorBook(): DestinationColorBook {
   const memory = new Map<string, number>();
+  const fallbackColor = DESTINATION_COLORS[0];
   return {
     colorsFor(destinations) {
       const keys = destinations.map(destinationKey);
       const slots = remember(memory, keys);
-      return keys.map((key) => DESTINATION_COLORS[slots.get(key) as number]);
+      return keys.map((key) => {
+        const slot = slots.get(key);
+        return (slot !== undefined ? DESTINATION_COLORS[slot] : undefined) ?? fallbackColor;
+      });
     },
     peekColor(destination) {
       const slot = memory.get(destinationKey(destination));
-      return slot === undefined ? null : DESTINATION_COLORS[slot];
+      return slot === undefined ? null : (DESTINATION_COLORS[slot] ?? null);
     },
   };
 }
@@ -40,7 +44,10 @@ function remember(memory: Map<string, number>, keys: readonly string[]): Map<str
   }
   const assigned = separateNeighbors(fixed, neighborEdges(keys, index), new Set(memory.values()));
   unique.forEach((key, position) => {
-    memory.set(key, assigned[position]);
+    const slot = assigned[position];
+    if (slot !== undefined) {
+      memory.set(key, slot);
+    }
   });
   return memory;
 }
@@ -61,8 +68,13 @@ function uniqueKeys(keys: readonly string[]): string[] {
 function neighborEdges(keys: readonly string[], index: ReadonlyMap<string, number>): Array<[number, number]> {
   const edges: Array<[number, number]> = [];
   for (let cursor = 1; cursor < keys.length; cursor += 1) {
-    const above = index.get(keys[cursor - 1]);
-    const below = index.get(keys[cursor]);
+    const prevKey = keys[cursor - 1];
+    const currKey = keys[cursor];
+    if (prevKey === undefined || currKey === undefined) {
+      continue;
+    }
+    const above = index.get(prevKey);
+    const below = index.get(currKey);
     if (above === undefined || below === undefined || above === below) {
       continue;
     }

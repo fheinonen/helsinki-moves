@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import type { Hono } from "hono";
 import { validateSpeechTranscribePayload } from "../validation/speech-schema.js";
 import {
   createSpeechTranscriptionService,

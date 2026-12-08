@@ -42,7 +42,7 @@ export function estimateTransferWalkSeconds(distanceMeters: number): number {
   return Math.round(safeMeters / WALK_SPEED_METERS_PER_SECOND) + STATION_BUFFER_SECONDS;
 }
 
-export function refineTransferWalkSeconds(routedWalkSeconds: number): number {
+function refineTransferWalkSeconds(routedWalkSeconds: number): number {
   const safeSeconds = Number.isFinite(routedWalkSeconds) ? Math.max(0, routedWalkSeconds) : 0;
   return Math.round(safeSeconds) + STATION_BUFFER_SECONDS;
 }
@@ -60,7 +60,7 @@ export function chooseDefaultTransferMode(
   if (availableModes.includes("METRO") && currentMode !== "METRO") {
     return "METRO";
   }
-  return availableModes.find((mode) => mode !== currentMode) ?? availableModes[0];
+  return availableModes.find((mode) => mode !== currentMode) ?? availableModes[0] ?? null;
 }
 
 function classifyMargin(marginSeconds: number): TransferFeasibility {
@@ -135,7 +135,7 @@ export function findRecoveryTransfer(
   return sorted[0] ?? null;
 }
 
-export const MAX_MISSED_DISPLAY_SECONDS = 300;
+const MAX_MISSED_DISPLAY_SECONDS = 300;
 
 export function filterDisplayableTransfers(
   evaluated: readonly EvaluatedTransfer[],

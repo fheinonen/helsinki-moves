@@ -4,6 +4,8 @@
 \* Production code:
 \*   - web/src/server/services/digitransit/client.ts
 \*       createDigitransitService().getNearbyStops
+\*   - web/src/server/services/hsl-realtime/vehicle-feed.ts
+\*       createLiveVehicleReader
 \*
 \* Promises:
 \*   1. AtMostOneRunningUpstream: concurrent callers for the same cache key share

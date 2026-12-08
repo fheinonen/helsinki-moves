@@ -42,6 +42,34 @@ Feature: Vercel API entrypoints
     When the Vercel speech-transcribe entrypoint handles an invalid payload
     Then the entrypoint response status is 400
     And the entrypoint response error is invalid payload
+
+  Scenario: The ride entrypoint validates missing tripId
+    When the Vercel ride entrypoint handles a request without tripId
+    Then the entrypoint response status is 400
+    And the entrypoint response error is Missing tripId.
+
+  Scenario: The transfers entrypoint validates invalid mode
+    When the Vercel transfers entrypoint handles an invalid mode FERRY
+    Then the entrypoint response status is 400
+    And the entrypoint response error is Invalid transfer mode.
+
+  Scenario: The walk entrypoint validates missing stopId
+    When the Vercel walk entrypoint handles missing parameters
+    Then the entrypoint response status is 400
+
+  Scenario: The vehicle-span entrypoint validates missing parameters
+    When the Vercel vehicle-span entrypoint handles missing parameters
+    Then the entrypoint response status is 400
+
+  Scenario: The map-tile entrypoint rejects out-of-range tile coordinates
+    When the Vercel map-tile entrypoint handles an invalid tile coordinate
+    Then the entrypoint response status is 404
+    And the entrypoint response error is not found
+
+  Scenario: The catch-all route entrypoint returns 404 for unknown API paths
+    When the Vercel catch-all entrypoint handles an unknown path
+    Then the entrypoint response status is 404
+    And the entrypoint response error is not found
   `,
   {
     createWorld: () => ({}),
@@ -106,6 +134,60 @@ Feature: Vercel API entrypoints
               method: "POST",
             })
           );
+          world.payload = (await world.response.json()) as { error?: string };
+        },
+      },
+      {
+        pattern: /^When the Vercel ride entrypoint handles a request without tripId$/,
+        run: async ({ world }) => {
+          const app = (await import("../../api/v1/ride")).default;
+          world.response = await app.fetch(new Request("http://localhost/api/v1/ride"));
+          world.payload = (await world.response.json()) as { error?: string };
+        },
+      },
+      {
+        pattern: /^When the Vercel transfers entrypoint handles an invalid mode FERRY$/,
+        run: async ({ world }) => {
+          const app = (await import("../../api/v1/transfers")).default;
+          world.response = await app.fetch(
+            new Request(
+              "http://localhost/api/v1/transfers?lat=60.198&lon=24.933&arrivalIso=2026-03-07T12:20:00.000Z&mode=FERRY"
+            )
+          );
+          world.payload = (await world.response.json()) as { error?: string };
+        },
+      },
+      {
+        pattern: /^When the Vercel walk entrypoint handles missing parameters$/,
+        run: async ({ world }) => {
+          const app = (await import("../../api/v1/walk")).default;
+          world.response = await app.fetch(new Request("http://localhost/api/v1/walk"));
+          world.payload = (await world.response.json()) as { error?: string };
+        },
+      },
+      {
+        pattern: /^When the Vercel vehicle-span entrypoint handles missing parameters$/,
+        run: async ({ world }) => {
+          const app = (await import("../../api/v1/vehicle-span")).default;
+          world.response = await app.fetch(new Request("http://localhost/api/v1/vehicle-span"));
+          world.payload = (await world.response.json()) as { error?: string };
+        },
+      },
+      {
+        pattern: /^When the Vercel map-tile entrypoint handles an invalid tile coordinate$/,
+        run: async ({ world }) => {
+          const app = (await import("../../api/v1/map-tile")).default;
+          world.response = await app.fetch(
+            new Request("http://localhost/api/v1/map-tile?z=99&x=0&y=0")
+          );
+          world.payload = (await world.response.json()) as { error?: string };
+        },
+      },
+      {
+        pattern: /^When the Vercel catch-all entrypoint handles an unknown path$/,
+        run: async ({ world }) => {
+          const app = (await import("../../api/[[...route]]")).default;
+          world.response = await app.fetch(new Request("http://localhost/api/v1/does-not-exist"));
           world.payload = (await world.response.json()) as { error?: string };
         },
       },

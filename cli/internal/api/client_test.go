@@ -61,3 +61,28 @@ func TestGeocodeIncludesJSONMessageInAPIError(t *testing.T) {
 		t.Fatalf("error = %q, want %q", got, "API error (502): No route found")
 	}
 }
+
+func TestGeocodeIncludesJSONErrorFieldInAPIError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"error":"invalid query"}`)
+	}))
+	t.Cleanup(server.Close)
+
+	client := Client{baseURL: server.URL, http: server.Client()}
+	_, err := client.Geocode("ab")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if got := err.Error(); got != "API error (400): invalid query" {
+		t.Fatalf("error = %q, want %q", got, "API error (400): invalid query")
+	}
+}
+
+func TestNewClientSetsBoundedHTTPTimeout(t *testing.T) {
+	client := NewClient("https://example.test")
+	if client.http == nil || client.http.Timeout != DefaultTimeout {
+		t.Fatalf("timeout = %v, want %v", client.http, DefaultTimeout)
+	}
+}

@@ -1,5 +1,9 @@
 import type { DeparturesSuccessResponse, LaterDeparturesResponse } from "@shared/contracts/departures-contract";
-import type { Coordinates } from "@client/app/app-store";
+import {
+  parseDeparturesSuccessResponse,
+  parseLaterDeparturesResponse,
+} from "@shared/contracts/response-parsers";
+import type { Coordinates } from "@shared/domain/coordinates";
 import type { Mode } from "@shared/domain/mode";
 import { formatBoardCursor, type BoardCursor } from "@shared/domain/board-rank";
 
@@ -85,12 +89,16 @@ export function createBrowserDeparturesClient(input: {
         signal,
       });
 
-      const payload = (await response.json()) as DeparturesSuccessResponse | ErrorPayload;
+      const payload: unknown = await response.json();
       if (!response.ok) {
         throw new Error(departureFailure(payload));
       }
 
-      return payload as DeparturesSuccessResponse;
+      const parsed = parseDeparturesSuccessResponse(payload);
+      if (!parsed) {
+        throw new Error("Invalid departures response.");
+      }
+      return parsed;
     },
     async getLaterDepartures({ after, coords, destinations, lines, mode, signal, stopId }) {
       const searchParams = new URLSearchParams();
@@ -102,12 +110,16 @@ export function createBrowserDeparturesClient(input: {
         signal,
       });
 
-      const payload = (await response.json()) as LaterDeparturesResponse | ErrorPayload;
+      const payload: unknown = await response.json();
       if (!response.ok) {
         throw new Error(departureFailure(payload));
       }
 
-      return payload as LaterDeparturesResponse;
+      const parsed = parseLaterDeparturesResponse(payload);
+      if (!parsed) {
+        throw new Error("Invalid later departures response.");
+      }
+      return parsed;
     },
   };
 }

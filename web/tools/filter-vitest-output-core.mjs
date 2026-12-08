@@ -1,4 +1,4 @@
-const ANSI_PATTERN = /\u001b\[[0-9;]*m/g;
+const ANSI_PATTERN = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*m`, "g");
 
 const SUPPRESSED_LINE_PATTERNS = [
   /^\s*$/,

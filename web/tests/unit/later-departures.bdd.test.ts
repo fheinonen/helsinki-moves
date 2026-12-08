@@ -134,7 +134,7 @@ Feature: Later departures
     And a RAIL stop has lines A at 20 minutes
     When the departures route is asked with after not-a-cursor
     Then the departures response status is 400
-    And the departures error is invalid coordinates
+    And the departures error is invalid cursor
   `,
   {
     createWorld: () => ({
@@ -211,9 +211,9 @@ Feature: Later departures
         },
       },
       {
-        pattern: /^Then the departures error is invalid coordinates$/,
+        pattern: /^Then the departures error is invalid cursor$/,
         run: ({ assert, world }) => {
-          assert.equal(world.payload?.error, "invalid coordinates");
+          assert.equal(world.payload?.error, "invalid cursor");
         },
       },
     ],

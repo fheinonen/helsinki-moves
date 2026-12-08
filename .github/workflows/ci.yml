@@ -23,10 +23,10 @@ jobs:
       - name: Run CLI validation
         run: ./cli/scripts/test-ci.sh
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v7
+        uses: golangci/golangci-lint-action@v9
         with:
           working-directory: cli
-          version: v2.1
+          version: v2.15
 
   node-check:
     runs-on: ubuntu-latest

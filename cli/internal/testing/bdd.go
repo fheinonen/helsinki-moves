@@ -58,7 +58,7 @@ func LoadScenariosWithStepParser(path string, parseStep func(string, *Scenario) 
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	var (
 		out       []Scenario

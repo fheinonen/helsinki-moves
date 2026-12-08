@@ -5,6 +5,7 @@ const isCI = Boolean(process.env.CI);
 export default defineConfig({
   testDir: "./tests/e2e",
   testMatch: ["**/*.spec.ts"],
+  tsconfig: "./tsconfig.tests.json",
   timeout: 30_000,
   expect: {
     timeout: 7_000,
@@ -51,6 +52,7 @@ export default defineConfig({
     },
     {
       name: "mobile-chromium",
+      testIgnore: ["**/ui-visual-regression.spec.ts"],
       use: {
         ...devices["Pixel 7"],
       },

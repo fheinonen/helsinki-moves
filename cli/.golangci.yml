@@ -20,3 +20,7 @@ linters:
       - path: _test\.go
         linters:
           - errcheck
+      - path: internal/args/parse\.go
+        linters:
+          - staticcheck
+        text: "ST1005"

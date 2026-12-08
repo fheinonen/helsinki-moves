@@ -9,6 +9,7 @@ if (!baseURL) {
 export default defineConfig({
   testDir: "./tests/smoke",
   testMatch: ["**/*.spec.ts"],
+  tsconfig: "./tsconfig.tests.json",
   timeout: 30_000,
   expect: {
     timeout: 7_000,

@@ -1,12 +1,11 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "@playwright/test";
 import { createApp } from "@server/app";
 import { definePlaywrightFeature } from "@tests/helpers/playwright-bdd-runner";
 
-const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const webRoot = path.resolve(__dirname, "../..");
 const distDir = path.join(webRoot, "dist");
 
 const MIME_BY_EXT: Record<string, string> = {

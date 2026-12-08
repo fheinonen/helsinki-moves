@@ -40,6 +40,7 @@ const EPS = 1e-6;
 type Edge = readonly [number, number];
 
 interface Problem {
+  activeEdges: Int32Array;
   adj: number[][];
   adj2: number[][];
   avail: number;
@@ -51,6 +52,7 @@ interface Problem {
   free: number[];
   reuseMode: boolean;
   sparse: boolean;
+  twoHopEdges: Int32Array;
   w1: Float64Array;
 }
 
@@ -159,9 +161,24 @@ function buildProblem(
   const distinct = !forceReuse && free.length <= avail;
   const reuseMode = !distinct;
   const sparse = !reuseMode && free.length < avail;
-  const { adj, adj2 } = buildGraphs(fixed, edges, sparse);
+  const { activeEdges, adj, adj2, twoHopEdges } = buildGraphs(fixed, edges, sparse);
   const w1 = reuseMode ? w1Reuse : w1Distinct;
-  return { adj, adj2, avail, baseUsed, distinct, edges, fixed, forceReuse, free, reuseMode, sparse, w1 };
+  return {
+    activeEdges,
+    adj,
+    adj2,
+    avail,
+    baseUsed,
+    distinct,
+    edges,
+    fixed,
+    forceReuse,
+    free,
+    reuseMode,
+    sparse,
+    twoHopEdges,
+    w1,
+  };
 }
 
 function scanFixed(
@@ -204,11 +221,12 @@ function buildGraphs(
   fixed: readonly number[],
   edges: readonly Edge[],
   sparse: boolean
-): { adj: number[][]; adj2: number[][] } {
+): { activeEdges: Int32Array; adj: number[][]; adj2: number[][]; twoHopEdges: Int32Array } {
   const size = fixed.length;
   const adj = Array.from({ length: size }, () => [] as number[]);
   const fullAdj = Array.from({ length: size }, () => [] as number[]);
   const direct = new Set<number>();
+  const activePairs: number[] = [];
   for (const [left, right] of edges) {
     fullAdj[left]!.push(right);
     fullAdj[right]!.push(left);
@@ -216,16 +234,23 @@ function buildGraphs(
     if (fixed[left]! < 0 || fixed[right]! < 0) {
       adj[left]!.push(right);
       adj[right]!.push(left);
+      activePairs.push(left, right);
     }
   }
   const adj2 = Array.from({ length: size }, () => [] as number[]);
+  const twoHopPairs: number[] = [];
   if (sparse) {
     const seen = new Set<number>();
     for (let mid = 0; mid < size; mid += 1) {
-      addTwoHopNeighbors(fullAdj[mid]!, fixed, direct, seen, adj2);
+      addTwoHopNeighbors(fullAdj[mid]!, fixed, direct, seen, adj2, twoHopPairs);
     }
   }
-  return { adj, adj2 };
+  return {
+    activeEdges: Int32Array.from(activePairs),
+    adj,
+    adj2,
+    twoHopEdges: Int32Array.from(twoHopPairs),
+  };
 }
 
 function addTwoHopNeighbors(
@@ -233,7 +258,8 @@ function addTwoHopNeighbors(
   fixed: readonly number[],
   direct: ReadonlySet<number>,
   seen: Set<number>,
-  adj2: number[][]
+  adj2: number[][],
+  twoHopPairs: number[]
 ): void {
   const size = fixed.length;
   for (let i = 0; i < neighbors.length; i += 1) {
@@ -250,6 +276,7 @@ function addTwoHopNeighbors(
       seen.add(code);
       adj2[left]!.push(right);
       adj2[right]!.push(left);
+      twoHopPairs.push(left, right);
     }
   }
 }
@@ -375,10 +402,8 @@ function trySwapsFrom(colors: number[], problem: Problem, leftIndex: number): bo
       continue;
     }
     const delta =
-      nodeEdgeCost(colors, left, rightColor, right, problem) -
-      nodeEdgeCost(colors, left, leftColor, right, problem) +
-      nodeEdgeCost(colors, right, leftColor, left, problem) -
-      nodeEdgeCost(colors, right, rightColor, left, problem);
+      nodeEdgeCostDelta(colors, left, leftColor, rightColor, right, problem) +
+      nodeEdgeCostDelta(colors, right, rightColor, leftColor, left, problem);
     if (delta < -EPS) {
       colors[left] = rightColor;
       colors[right] = leftColor;
@@ -392,15 +417,28 @@ function tryBestRecolor(candidate: Candidate, node: number, problem: Problem): b
   const { colors, used } = candidate;
   const previous = colors[node]!;
   const canDrop = problem.reuseMode && (problem.forceReuse || used[previous]! > 1);
-  const baseEdge = nodeEdgeCost(colors, node, previous, -1, problem);
-  const basePair = problem.sparse ? nodePairCost(used, previous, -1) : 0;
+  const neighborColors = collectNeighborColors(colors, problem.adj[node]!);
+  const twoHopColors = problem.sparse ? collectNeighborColors(colors, problem.adj2[node]!) : null;
+  const activeOthers = problem.sparse ? collectActiveOthers(used, previous) : null;
+  const baseEdge = edgeCostForColors(previous, neighborColors, twoHopColors, problem.w1);
+  const basePair = activeOthers ? pairCostAgainst(previous, activeOthers) : 0;
   let bestColor = -1;
   let bestDelta = -EPS;
   for (let color = 0; color < PALETTE_SIZE; color += 1) {
     if (color === previous || (used[color]! > 0 && !canDrop)) {
       continue;
     }
-    const delta = recolorDelta(colors, used, node, previous, color, baseEdge, basePair, problem);
+    const delta = recolorDelta(
+      used,
+      previous,
+      color,
+      baseEdge,
+      basePair,
+      neighborColors,
+      twoHopColors,
+      activeOthers,
+      problem
+    );
     if (delta < bestDelta) {
       bestDelta = delta;
       bestColor = color;
@@ -415,19 +453,66 @@ function tryBestRecolor(candidate: Candidate, node: number, problem: Problem): b
   return true;
 }
 
+function collectNeighborColors(colors: readonly number[], neighbors: readonly number[]): number[] {
+  const result = new Array<number>(neighbors.length);
+  for (let i = 0; i < neighbors.length; i += 1) {
+    result[i] = colors[neighbors[i]!]!;
+  }
+  return result;
+}
+
+function edgeCostForColors(
+  color: number,
+  neighborColors: readonly number[],
+  twoHopColors: readonly number[] | null,
+  w1: Float64Array
+): number {
+  const row = color * PALETTE_SIZE;
+  let cost = 0;
+  for (let i = 0; i < neighborColors.length; i += 1) {
+    cost += w1[row + neighborColors[i]!]!;
+  }
+  if (twoHopColors && twoHopColors.length > 0) {
+    for (let i = 0; i < twoHopColors.length; i += 1) {
+      cost += w2Cost[row + twoHopColors[i]!]!;
+    }
+  }
+  return cost;
+}
+
+function collectActiveOthers(used: Uint8Array, skipColor: number): number[] {
+  const active: number[] = [];
+  for (let color = 0; color < PALETTE_SIZE; color += 1) {
+    if (color !== skipColor && used[color]! > 0) {
+      active.push(color);
+    }
+  }
+  return active;
+}
+
+function pairCostAgainst(color: number, active: readonly number[]): number {
+  const row = color * PALETTE_SIZE;
+  let cost = 0;
+  for (let i = 0; i < active.length; i += 1) {
+    cost += wpCost[row + active[i]!]!;
+  }
+  return cost;
+}
+
 function recolorDelta(
-  colors: readonly number[],
   used: Uint8Array,
-  node: number,
   previous: number,
   next: number,
   baseEdge: number,
   basePair: number,
+  neighborColors: readonly number[],
+  twoHopColors: readonly number[] | null,
+  activeOthers: readonly number[] | null,
   problem: Problem
 ): number {
-  let delta = nodeEdgeCost(colors, node, next, -1, problem) - baseEdge;
-  if (problem.sparse) {
-    delta += nodePairCost(used, next, previous) - basePair;
+  let delta = edgeCostForColors(next, neighborColors, twoHopColors, problem.w1) - baseEdge;
+  if (activeOthers) {
+    delta += pairCostAgainst(next, activeOthers) - basePair;
   }
   if (problem.reuseMode) {
     delta +=
@@ -447,20 +532,64 @@ function nodeEdgeCost(
   problem: Problem
 ): number {
   const row = color * PALETTE_SIZE;
+  const w1 = problem.w1;
+  const neighbors = problem.adj[node]!;
   let cost = 0;
-  for (const neighbor of problem.adj[node]!) {
-    if (neighbor !== skip && colors[neighbor]! >= 0) {
-      cost += problem.w1[row + colors[neighbor]!]!;
+  for (let i = 0; i < neighbors.length; i += 1) {
+    const neighbor = neighbors[i]!;
+    if (neighbor !== skip) {
+      const neighborColor = colors[neighbor]!;
+      if (neighborColor >= 0) {
+        cost += w1[row + neighborColor]!;
+      }
     }
   }
   if (problem.sparse) {
-    for (const neighbor of problem.adj2[node]!) {
-      if (neighbor !== skip && colors[neighbor]! >= 0) {
-        cost += w2Cost[row + colors[neighbor]!]!;
+    const twoHop = problem.adj2[node]!;
+    for (let i = 0; i < twoHop.length; i += 1) {
+      const neighbor = twoHop[i]!;
+      if (neighbor !== skip) {
+        const neighborColor = colors[neighbor]!;
+        if (neighborColor >= 0) {
+          cost += w2Cost[row + neighborColor]!;
+        }
       }
     }
   }
   return cost;
+}
+
+function nodeEdgeCostDelta(
+  colors: readonly number[],
+  node: number,
+  oldColor: number,
+  newColor: number,
+  skip: number,
+  problem: Problem
+): number {
+  const oldRow = oldColor * PALETTE_SIZE;
+  const newRow = newColor * PALETTE_SIZE;
+  const w1 = problem.w1;
+  const neighbors = problem.adj[node]!;
+  let delta = 0;
+  for (let i = 0; i < neighbors.length; i += 1) {
+    const neighbor = neighbors[i]!;
+    if (neighbor !== skip) {
+      const neighborColor = colors[neighbor]!;
+      delta += w1[newRow + neighborColor]! - w1[oldRow + neighborColor]!;
+    }
+  }
+  if (problem.sparse) {
+    const twoHop = problem.adj2[node]!;
+    for (let i = 0; i < twoHop.length; i += 1) {
+      const neighbor = twoHop[i]!;
+      if (neighbor !== skip) {
+        const neighborColor = colors[neighbor]!;
+        delta += w2Cost[newRow + neighborColor]! - w2Cost[oldRow + neighborColor]!;
+      }
+    }
+  }
+  return delta;
 }
 
 function nodePairCost(used: Uint8Array, color: number, skipColor: number): number {
@@ -485,14 +614,16 @@ function polishTwoOpt(candidate: Candidate, problem: Problem): void {
 }
 
 function tryTwoOptSlice(candidate: Candidate, problem: Problem): boolean {
-  const { colors, used } = candidate;
+  const { colors } = candidate;
   const { free } = problem;
+  const currentEdgeEnergy = edgeEnergy(colors, problem);
+  const fixedEnergy = candidate.energy - currentEdgeEnergy;
   for (let start = 0; start < free.length - 1; start += 1) {
     for (let end = start + 2; end < free.length; end += 1) {
       reverseSlice(colors, free, start, end);
-      const nextEnergy = totalEnergy(colors, used, problem);
-      if (nextEnergy < candidate.energy - EPS) {
-        candidate.energy = nextEnergy;
+      const nextEdgeEnergy = edgeEnergy(colors, problem);
+      if (nextEdgeEnergy < currentEdgeEnergy - EPS) {
+        candidate.energy = fixedEnergy + nextEdgeEnergy;
         return true;
       }
       reverseSlice(colors, free, start, end);
@@ -511,15 +642,26 @@ function reverseSlice(colors: number[], free: readonly number[], start: number, 
   }
 }
 
-function totalEnergy(colors: readonly number[], used: Uint8Array, problem: Problem): number {
+function edgeEnergy(colors: readonly number[], problem: Problem): number {
   let energy = 0;
-  for (const [left, right] of problem.edges) {
-    if (problem.fixed[left]! < 0 || problem.fixed[right]! < 0) {
-      energy += problem.w1[colors[left]! * PALETTE_SIZE + colors[right]!]!;
-    }
+  const activeEdges = problem.activeEdges;
+  const w1 = problem.w1;
+  for (let i = 0; i < activeEdges.length; i += 2) {
+    energy += w1[colors[activeEdges[i]!]! * PALETTE_SIZE + colors[activeEdges[i + 1]!]!]!;
   }
   if (problem.sparse) {
-    energy += sparseEnergy(colors, used, problem.adj2);
+    const twoHopEdges = problem.twoHopEdges;
+    for (let i = 0; i < twoHopEdges.length; i += 2) {
+      energy += w2Cost[colors[twoHopEdges[i]!]! * PALETTE_SIZE + colors[twoHopEdges[i + 1]!]!]!;
+    }
+  }
+  return energy;
+}
+
+function totalEnergy(colors: readonly number[], used: Uint8Array, problem: Problem): number {
+  let energy = edgeEnergy(colors, problem);
+  if (problem.sparse) {
+    energy += usedPairEnergy(used);
   }
   if (problem.reuseMode) {
     for (let color = 0; color < PALETTE_SIZE; color += 1) {
@@ -529,22 +671,16 @@ function totalEnergy(colors: readonly number[], used: Uint8Array, problem: Probl
   return energy;
 }
 
-function sparseEnergy(colors: readonly number[], used: Uint8Array, adj2: readonly (readonly number[])[]): number {
+function usedPairEnergy(used: Uint8Array): number {
   let energy = 0;
-  for (let node = 0; node < adj2.length; node += 1) {
-    for (const neighbor of adj2[node]!) {
-      if (node < neighbor) {
-        energy += w2Cost[colors[node]! * PALETTE_SIZE + colors[neighbor]!]!;
-      }
-    }
-  }
   for (let first = 0; first < PALETTE_SIZE; first += 1) {
     if (used[first] === 0) {
       continue;
     }
+    const row = first * PALETTE_SIZE;
     for (let second = first + 1; second < PALETTE_SIZE; second += 1) {
       if (used[second]! > 0) {
-        energy += wpCost[first * PALETTE_SIZE + second]!;
+        energy += wpCost[row + second]!;
       }
     }
   }
@@ -553,12 +689,11 @@ function sparseEnergy(colors: readonly number[], used: Uint8Array, adj2: readonl
 
 function minActiveEdge(colors: readonly number[], problem: Problem): number {
   let min = UNSEPARATED;
-  for (const [left, right] of problem.edges) {
-    if (problem.fixed[left]! < 0 || problem.fixed[right]! < 0) {
-      const distance = flatDistance[colors[left]! * PALETTE_SIZE + colors[right]!]!;
-      if (distance < min) {
-        min = distance;
-      }
+  const activeEdges = problem.activeEdges;
+  for (let i = 0; i < activeEdges.length; i += 2) {
+    const distance = flatDistance[colors[activeEdges[i]!]! * PALETTE_SIZE + colors[activeEdges[i + 1]!]!]!;
+    if (distance < min) {
+      min = distance;
     }
   }
   return min;

@@ -98,7 +98,7 @@ function buildEnergyTables(matrix: readonly (readonly number[])[]) {
   for (let row = 0; row < PALETTE_SIZE; row += 1) {
     for (let col = 0; col < PALETTE_SIZE; col += 1) {
       const idx = row * PALETTE_SIZE + col;
-      const d = matrix[row][col];
+      const d = matrix[row]![col]!;
       flatDistance[idx] = d;
       w1Distinct[idx] = d < NEIGHBOR_FLOOR ? 1e8 * Math.exp((NEIGHBOR_FLOOR - d) / 140) : -d;
       w1Reuse[idx] = d < REUSE_FLOOR ? 1e8 * Math.exp((REUSE_FLOOR - d) / 160) : -d;
@@ -171,9 +171,9 @@ function scanFixed(
   const boardUsed = new Uint8Array(PALETTE_SIZE);
   const free: number[] = [];
   for (let node = 0; node < fixed.length; node += 1) {
-    const color = fixed[node];
+    const color = fixed[node]!;
     if (color >= 0) {
-      boardUsed[color] += 1;
+      boardUsed[color] = boardUsed[color]! + 1;
     } else {
       free.push(node);
     }
@@ -210,19 +210,19 @@ function buildGraphs(
   const fullAdj = Array.from({ length: size }, () => [] as number[]);
   const direct = new Set<number>();
   for (const [left, right] of edges) {
-    fullAdj[left].push(right);
-    fullAdj[right].push(left);
+    fullAdj[left]!.push(right);
+    fullAdj[right]!.push(left);
     direct.add(pairCode(left, right, size));
-    if (fixed[left] < 0 || fixed[right] < 0) {
-      adj[left].push(right);
-      adj[right].push(left);
+    if (fixed[left]! < 0 || fixed[right]! < 0) {
+      adj[left]!.push(right);
+      adj[right]!.push(left);
     }
   }
   const adj2 = Array.from({ length: size }, () => [] as number[]);
   if (sparse) {
     const seen = new Set<number>();
     for (let mid = 0; mid < size; mid += 1) {
-      addTwoHopNeighbors(fullAdj[mid], fixed, direct, seen, adj2);
+      addTwoHopNeighbors(fullAdj[mid]!, fixed, direct, seen, adj2);
     }
   }
   return { adj, adj2 };
@@ -238,9 +238,9 @@ function addTwoHopNeighbors(
   const size = fixed.length;
   for (let i = 0; i < neighbors.length; i += 1) {
     for (let j = i + 1; j < neighbors.length; j += 1) {
-      const left = neighbors[i];
-      const right = neighbors[j];
-      if (left === right || (fixed[left] >= 0 && fixed[right] >= 0)) {
+      const left = neighbors[i]!;
+      const right = neighbors[j]!;
+      if (left === right || (fixed[left]! >= 0 && fixed[right]! >= 0)) {
         continue;
       }
       const code = pairCode(left, right, size);
@@ -248,8 +248,8 @@ function addTwoHopNeighbors(
         continue;
       }
       seen.add(code);
-      adj2[left].push(right);
-      adj2[right].push(left);
+      adj2[left]!.push(right);
+      adj2[right]!.push(left);
     }
   }
 }
@@ -278,7 +278,7 @@ function bestSeededCandidate(problem: Problem): Candidate {
   let best: Candidate | null = null;
   let tried = 0;
   for (let start = 0; start < PALETTE_SIZE && tried < maxStarts; start += 1) {
-    if (!problem.forceReuse && problem.avail > 0 && problem.baseUsed[start] > 0) {
+    if (!problem.forceReuse && problem.avail > 0 && problem.baseUsed[start]! > 0) {
       continue;
     }
     const candidate = greedyStart(problem, start);
@@ -298,22 +298,22 @@ function greedyStart(problem: Problem, startColor: number): Candidate {
   let unusedLeft = problem.avail;
   let index = 0;
   if (startColor >= 0) {
-    colors[problem.free[0]] = startColor;
+    colors[problem.free[0]!] = startColor;
     if (used[startColor] === 0) {
       unusedLeft -= 1;
     }
-    used[startColor] += 1;
+    used[startColor] = used[startColor]! + 1;
     index = 1;
   }
   for (; index < problem.free.length; index += 1) {
-    const node = problem.free[index];
+    const node = problem.free[index]!;
     const freshOnly = !problem.forceReuse && unusedLeft > 0;
     const chosen = bestGreedyColor(node, colors, used, freshOnly, problem);
     colors[node] = chosen;
     if (used[chosen] === 0) {
       unusedLeft -= 1;
     }
-    used[chosen] += 1;
+    used[chosen] = used[chosen]! + 1;
   }
   return { colors, energy: 0, used };
 }
@@ -328,7 +328,7 @@ function bestGreedyColor(
   let chosen = 0;
   let bestCost = Number.POSITIVE_INFINITY;
   for (let color = 0; color < PALETTE_SIZE; color += 1) {
-    if (freshOnly && used[color] > 0) {
+    if (freshOnly && used[color]! > 0) {
       continue;
     }
     let cost = nodeEdgeCost(colors, node, color, -1, problem);
@@ -336,7 +336,7 @@ function bestGreedyColor(
       cost += nodePairCost(used, color, -1);
     }
     if (problem.reuseMode) {
-      cost += reuseCost(used[color] + 1) - reuseCost(used[color]);
+      cost += reuseCost(used[color]! + 1) - reuseCost(used[color]!);
     }
     if (cost < bestCost) {
       bestCost = cost;
@@ -354,7 +354,7 @@ function climb(candidate: Candidate, problem: Problem, maxRounds: number): void 
       if (trySwapsFrom(candidate.colors, problem, index)) {
         improved = true;
       }
-      if (canRecolor && tryBestRecolor(candidate, problem.free[index], problem)) {
+      if (canRecolor && tryBestRecolor(candidate, problem.free[index]!, problem)) {
         improved = true;
       }
     }
@@ -365,12 +365,12 @@ function climb(candidate: Candidate, problem: Problem, maxRounds: number): void 
 }
 
 function trySwapsFrom(colors: number[], problem: Problem, leftIndex: number): boolean {
-  const left = problem.free[leftIndex];
+  const left = problem.free[leftIndex]!;
   let improved = false;
   for (let rightIndex = leftIndex + 1; rightIndex < problem.free.length; rightIndex += 1) {
-    const right = problem.free[rightIndex];
-    const leftColor = colors[left];
-    const rightColor = colors[right];
+    const right = problem.free[rightIndex]!;
+    const leftColor = colors[left]!;
+    const rightColor = colors[right]!;
     if (leftColor === rightColor) {
       continue;
     }
@@ -390,14 +390,14 @@ function trySwapsFrom(colors: number[], problem: Problem, leftIndex: number): bo
 
 function tryBestRecolor(candidate: Candidate, node: number, problem: Problem): boolean {
   const { colors, used } = candidate;
-  const previous = colors[node];
-  const canDrop = problem.reuseMode && (problem.forceReuse || used[previous] > 1);
+  const previous = colors[node]!;
+  const canDrop = problem.reuseMode && (problem.forceReuse || used[previous]! > 1);
   const baseEdge = nodeEdgeCost(colors, node, previous, -1, problem);
   const basePair = problem.sparse ? nodePairCost(used, previous, -1) : 0;
   let bestColor = -1;
   let bestDelta = -EPS;
   for (let color = 0; color < PALETTE_SIZE; color += 1) {
-    if (color === previous || (used[color] > 0 && !canDrop)) {
+    if (color === previous || (used[color]! > 0 && !canDrop)) {
       continue;
     }
     const delta = recolorDelta(colors, used, node, previous, color, baseEdge, basePair, problem);
@@ -409,8 +409,8 @@ function tryBestRecolor(candidate: Candidate, node: number, problem: Problem): b
   if (bestColor < 0) {
     return false;
   }
-  used[previous] -= 1;
-  used[bestColor] += 1;
+  used[previous] = used[previous]! - 1;
+  used[bestColor] = used[bestColor]! + 1;
   colors[node] = bestColor;
   return true;
 }
@@ -431,10 +431,10 @@ function recolorDelta(
   }
   if (problem.reuseMode) {
     delta +=
-      reuseCost(used[next] + 1) -
-      reuseCost(used[next]) +
-      reuseCost(used[previous] - 1) -
-      reuseCost(used[previous]);
+      reuseCost(used[next]! + 1) -
+      reuseCost(used[next]!) +
+      reuseCost(used[previous]! - 1) -
+      reuseCost(used[previous]!);
   }
   return delta;
 }
@@ -448,15 +448,15 @@ function nodeEdgeCost(
 ): number {
   const row = color * PALETTE_SIZE;
   let cost = 0;
-  for (const neighbor of problem.adj[node]) {
-    if (neighbor !== skip && colors[neighbor] >= 0) {
-      cost += problem.w1[row + colors[neighbor]];
+  for (const neighbor of problem.adj[node]!) {
+    if (neighbor !== skip && colors[neighbor]! >= 0) {
+      cost += problem.w1[row + colors[neighbor]!]!;
     }
   }
   if (problem.sparse) {
-    for (const neighbor of problem.adj2[node]) {
-      if (neighbor !== skip && colors[neighbor] >= 0) {
-        cost += w2Cost[row + colors[neighbor]];
+    for (const neighbor of problem.adj2[node]!) {
+      if (neighbor !== skip && colors[neighbor]! >= 0) {
+        cost += w2Cost[row + colors[neighbor]!]!;
       }
     }
   }
@@ -467,8 +467,8 @@ function nodePairCost(used: Uint8Array, color: number, skipColor: number): numbe
   const row = color * PALETTE_SIZE;
   let cost = 0;
   for (let other = 0; other < PALETTE_SIZE; other += 1) {
-    if (other !== color && other !== skipColor && used[other] > 0) {
-      cost += wpCost[row + other];
+    if (other !== color && other !== skipColor && used[other]! > 0) {
+      cost += wpCost[row + other]!;
     }
   }
   return cost;
@@ -503,10 +503,10 @@ function tryTwoOptSlice(candidate: Candidate, problem: Problem): boolean {
 
 function reverseSlice(colors: number[], free: readonly number[], start: number, end: number): void {
   for (let left = start, right = end; left < right; left += 1, right -= 1) {
-    const u = free[left];
-    const v = free[right];
-    const saved = colors[u];
-    colors[u] = colors[v];
+    const u = free[left]!;
+    const v = free[right]!;
+    const saved = colors[u]!;
+    colors[u] = colors[v]!;
     colors[v] = saved;
   }
 }
@@ -514,8 +514,8 @@ function reverseSlice(colors: number[], free: readonly number[], start: number, 
 function totalEnergy(colors: readonly number[], used: Uint8Array, problem: Problem): number {
   let energy = 0;
   for (const [left, right] of problem.edges) {
-    if (problem.fixed[left] < 0 || problem.fixed[right] < 0) {
-      energy += problem.w1[colors[left] * PALETTE_SIZE + colors[right]];
+    if (problem.fixed[left]! < 0 || problem.fixed[right]! < 0) {
+      energy += problem.w1[colors[left]! * PALETTE_SIZE + colors[right]!]!;
     }
   }
   if (problem.sparse) {
@@ -523,7 +523,7 @@ function totalEnergy(colors: readonly number[], used: Uint8Array, problem: Probl
   }
   if (problem.reuseMode) {
     for (let color = 0; color < PALETTE_SIZE; color += 1) {
-      energy += reuseCost(used[color]);
+      energy += reuseCost(used[color]!);
     }
   }
   return energy;
@@ -532,9 +532,9 @@ function totalEnergy(colors: readonly number[], used: Uint8Array, problem: Probl
 function sparseEnergy(colors: readonly number[], used: Uint8Array, adj2: readonly (readonly number[])[]): number {
   let energy = 0;
   for (let node = 0; node < adj2.length; node += 1) {
-    for (const neighbor of adj2[node]) {
+    for (const neighbor of adj2[node]!) {
       if (node < neighbor) {
-        energy += w2Cost[colors[node] * PALETTE_SIZE + colors[neighbor]];
+        energy += w2Cost[colors[node]! * PALETTE_SIZE + colors[neighbor]!]!;
       }
     }
   }
@@ -543,8 +543,8 @@ function sparseEnergy(colors: readonly number[], used: Uint8Array, adj2: readonl
       continue;
     }
     for (let second = first + 1; second < PALETTE_SIZE; second += 1) {
-      if (used[second] > 0) {
-        energy += wpCost[first * PALETTE_SIZE + second];
+      if (used[second]! > 0) {
+        energy += wpCost[first * PALETTE_SIZE + second]!;
       }
     }
   }
@@ -554,8 +554,8 @@ function sparseEnergy(colors: readonly number[], used: Uint8Array, adj2: readonl
 function minActiveEdge(colors: readonly number[], problem: Problem): number {
   let min = UNSEPARATED;
   for (const [left, right] of problem.edges) {
-    if (problem.fixed[left] < 0 || problem.fixed[right] < 0) {
-      const distance = flatDistance[colors[left] * PALETTE_SIZE + colors[right]];
+    if (problem.fixed[left]! < 0 || problem.fixed[right]! < 0) {
+      const distance = flatDistance[colors[left]! * PALETTE_SIZE + colors[right]!]!;
       if (distance < min) {
         min = distance;
       }

@@ -73,7 +73,7 @@ export async function* readVehicleSpan(input: VehicleSpanRead): AsyncGenerator<V
     if (!input.isActive()) {
       return;
     }
-    const next = await input.readVehicle();
+    const next = await readOrNull(input.readVehicle);
     if (!next || samePoint(next, vehicle)) {
       continue;
     }

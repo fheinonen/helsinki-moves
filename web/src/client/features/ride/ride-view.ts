@@ -1,13 +1,16 @@
-import type { AppController } from "@client/app/app-controller";
-import type { AppState } from "@client/app/app-store";
 import { scrollMapIntoView } from "@client/features/map/map-chrome";
 import { createRideMapView, type RideMapView } from "@client/features/ride/ride-map-view";
-import { createRideTransfersController } from "@client/features/ride/ride-transfers-view";
+import {
+  createRideTransfersController,
+  type RideTransfersAppController,
+} from "@client/features/ride/ride-transfers-view";
 import { fetchRideSnapshot, type RideFetcher } from "@client/services/ride-client";
 import type { TransfersFetcher } from "@client/services/transfers-client";
 import type { Departure } from "@shared/domain/departure";
+import type { Mode } from "@shared/domain/mode";
 import {
   computeRideProgress,
+  type AppView,
   type RideExitSummary,
   type RideProgress,
   type RideProgressStop,
@@ -16,17 +19,46 @@ import {
 import type { TransferOption } from "@shared/domain/transfer";
 import type { WalkRequest, WalkRoute } from "@shared/domain/walk-route";
 
+export interface RideViewState {
+  activeView: AppView;
+  ride: {
+    boardedStopId: string | null;
+    destination: string | null;
+    destinationColor: string | null;
+    exitStopId: string | null;
+    line: string | null;
+    transferMode: Mode | null;
+    transferTripId: string | null;
+    tripId: string | null;
+  };
+  selectedStopId: string | null;
+  station: {
+    departures: Departure[];
+    stopName: string;
+  } | null;
+}
+
+export interface RideViewController extends RideTransfersAppController {
+  clearRide(): void;
+  openWaitAtStop(stopId: string): Promise<void>;
+  setActiveView(view: AppView): void;
+  setRideExitStop(stopId: string | null): void;
+  store: {
+    getState(): RideViewState;
+  };
+}
+
 const RIDE_POLL_MS = 5000;
 const MAX_QUICK_PICKS = 6;
 
 export interface RideView {
   cleanup(): void;
   element: HTMLElement;
-  sync(state: AppState): void;
+  sync(state: RideViewState): void;
 }
 
 interface CreateRideViewInput {
-  controller: AppController;
+  controller: RideViewController;
   destinationColorFor(destination: string): string;
   documentRef: Document;
   fetchRide?: RideFetcher;
@@ -91,10 +123,10 @@ function buildQuickPickCard(input: {
 }
 
 function buildQuickPickPanel(input: {
-  controller: AppController;
+  controller: RideViewController;
   destinationColorFor(destination: string): string;
   documentRef: Document;
-  state: AppState;
+  state: RideViewState;
 }): HTMLElement {
   const { controller, destinationColorFor, documentRef, state } = input;
   const section = documentRef.createElement("div");
@@ -155,7 +187,7 @@ function buildQuickPickPanel(input: {
 }
 
 function buildArrivedPanel(input: {
-  controller: AppController;
+  controller: RideViewController;
   documentRef: Document;
   line: string;
   onBoardTransfer?(option: TransferOption): void;
@@ -312,7 +344,7 @@ function buildNextStopHero(input: {
 }
 
 function buildExitSummaryCard(input: {
-  controller: AppController;
+  controller: RideViewController;
   documentRef: Document;
   drawer: HTMLElement | null;
   drawerOpen: boolean;
@@ -431,7 +463,7 @@ function buildStopRibbonRow(input: {
 }
 
 function buildStopRibbon(input: {
-  controller: AppController;
+  controller: RideViewController;
   documentRef: Document;
   onTogglePast(): void;
   progress: RideProgress;
@@ -488,7 +520,7 @@ export function createRideView(input: CreateRideViewInput): RideView {
   content.className = "ride-view__content";
   element.appendChild(content);
 
-  let latestState: AppState = controller.store.getState();
+  let latestState: RideViewState = controller.store.getState();
   let activeTripId: string | null = null;
   let snapshot: RideSnapshot | null = null;
   let loadStatus: "idle" | "loading" | "ready" | "error" = "idle";
@@ -568,7 +600,7 @@ export function createRideView(input: CreateRideViewInput): RideView {
     }, RIDE_POLL_MS);
   }
 
-  function renderLoading(state: AppState): void {
+  function renderLoading(state: RideViewState): void {
     const card = documentRef.createElement("div");
     card.className = "ride-loading";
     card.dataset.rideLoading = "true";
@@ -577,7 +609,7 @@ export function createRideView(input: CreateRideViewInput): RideView {
     content.replaceChildren(card);
   }
 
-  function renderActiveRide(state: AppState, activeSnapshot: RideSnapshot): void {
+  function renderActiveRide(state: RideViewState, activeSnapshot: RideSnapshot): void {
     const progress = computeRideProgress(activeSnapshot, Date.now(), {
       boardedStopId: state.ride.boardedStopId,
       exitStopId: state.ride.exitStopId,

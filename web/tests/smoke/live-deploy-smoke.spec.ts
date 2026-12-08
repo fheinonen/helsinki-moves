@@ -16,9 +16,16 @@ Feature: Live deploy smoke
     When the live deployment home page is opened
     And the user selects BUS mode in the live deployment
     Then the BUS mode button is active
+
+  Scenario: Live deployment health endpoint reports healthy status
+    When the live deployment health endpoint is requested
+    Then the health response status is 200 and reports ok
   `,
   {
-    createWorld: async () => ({}),
+    createWorld: async () => ({
+      healthBody: null as unknown,
+      healthStatus: 0,
+    }),
     stepDefinitions: [
       {
         pattern: /^When the live deployment home page is opened$/,
@@ -60,6 +67,22 @@ Feature: Live deploy smoke
         run: async ({ assert, fixtures }) => {
           const page = fixtures.page as import("@playwright/test").Page;
           assert.equal(await page.locator('[data-mode="BUS"]').getAttribute("aria-checked"), "true");
+        },
+      },
+      {
+        pattern: /^When the live deployment health endpoint is requested$/,
+        run: async ({ fixtures, world }) => {
+          const request = fixtures.request as import("@playwright/test").APIRequestContext;
+          const response = await request.get("/api/health");
+          world.healthStatus = response.status();
+          world.healthBody = await response.json();
+        },
+      },
+      {
+        pattern: /^Then the health response status is 200 and reports ok$/,
+        run: async ({ assert, world }) => {
+          assert.equal(world.healthStatus, 200);
+          assert.equal((world.healthBody as { ok?: unknown } | null)?.ok, true);
         },
       },
     ],

@@ -18,6 +18,7 @@ interface AppOptions {
   digitransitService?: DigitransitService;
   geocodeService?: GeocodeService;
   logClientPayload?: (payload: ClientErrorPayload) => void;
+  logServerError?: (entry: { message: string; method: string; path: string }) => void;
   now?: () => number;
   getApiKey?: () => string | undefined;
   liveVehicleFetch?: typeof fetch;
@@ -26,15 +27,33 @@ interface AppOptions {
   vehicleSpanSleep?: (ms: number) => Promise<void>;
 }
 
+function defaultLogClientPayload(payload: ClientErrorPayload): void {
+  console.error(JSON.stringify({ event: "client_error", ...payload }));
+}
+
+function defaultLogServerError(entry: { message: string; method: string; path: string }): void {
+  console.error(JSON.stringify({ event: "server_error", ...entry }));
+}
+
 export function createApp(options: AppOptions = {}): Hono {
   const app = new Hono();
   const digitransitService = options.digitransitService || createDigitransitService({ now: options.now });
+  const logServerError = options.logServerError ?? defaultLogServerError;
+
+  app.onError((err, context) => {
+    logServerError({
+      message: err instanceof Error ? err.message : String(err),
+      method: context.req.method,
+      path: new URL(context.req.url).pathname,
+    });
+    return context.json({ error: "Internal server error" }, 500);
+  });
 
   app.get("/api/health", (context) => context.json({ ok: true }, 200));
 
   registerDeparturesRoute(app, { digitransitService, now: options.now });
   registerClientErrorRoute(app, {
-    logPayload: options.logClientPayload,
+    logPayload: options.logClientPayload ?? defaultLogClientPayload,
   });
   registerGeocodeRoute(app, {
     digitransitService,

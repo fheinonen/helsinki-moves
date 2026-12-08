@@ -1,3 +1,4 @@
+import { parseVehicleSpanEvent } from "@shared/contracts/response-parsers";
 import type { VehicleSpanEvent } from "@shared/domain/vehicle-span";
 
 interface SpanSource {
@@ -23,7 +24,14 @@ export function openVehicleSpanStream(input: {
     if (!event.data) {
       return;
     }
-    input.onEvent(JSON.parse(event.data) as VehicleSpanEvent);
+    try {
+      const parsed = parseVehicleSpanEvent(JSON.parse(event.data));
+      if (parsed) {
+        input.onEvent(parsed);
+      }
+    } catch {
+      // Ignore malformed SSE event payloads.
+    }
   };
   source.addEventListener("span", publish);
   source.addEventListener("position", publish);

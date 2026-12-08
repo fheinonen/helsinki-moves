@@ -35,6 +35,9 @@ function readVarint(bytes: Uint8Array, offset: number): Wire | null {
   let pos = offset;
   while (pos < bytes.length && shift <= 28) {
     const byte = bytes[pos];
+    if (byte === undefined) {
+      return null;
+    }
     pos += 1;
     value += (byte & 0x7f) * 2 ** shift;
     if ((byte & 0x80) === 0) {
@@ -168,7 +171,7 @@ function entityField(entity: ProtoField): Uint8Array {
   return vehicle?.bytes ?? new Uint8Array();
 }
 
-export function serviceDate(nowMs: number): string {
+function serviceDate(nowMs: number): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     day: "2-digit",
     month: "2-digit",
@@ -178,7 +181,7 @@ export function serviceDate(nowMs: number): string {
   return ["year", "month", "day"].map((type) => parts.find((part) => part.type === type)?.value ?? "").join("");
 }
 
-export function findLiveVehicle(vehicles: readonly LiveVehicle[], tripId: string, serviceDay: string): GeoPoint | null {
+function findLiveVehicle(vehicles: readonly LiveVehicle[], tripId: string, serviceDay: string): GeoPoint | null {
   const run = readTripRun(tripId);
   if (!run) {
     return null;
@@ -209,23 +212,48 @@ async function loadFeed(fetchImpl: typeof fetch): Promise<readonly LiveVehicle[]
   }
 }
 
+interface LiveFeedCacheEntry {
+  at: number;
+  inFlight?: Promise<readonly LiveVehicle[] | null>;
+  vehicles?: readonly LiveVehicle[];
+}
+
 export function createLiveVehicleReader(input: {
   fetchImpl?: typeof fetch;
   now?: () => number;
 } = {}): (tripId: string) => Promise<GeoPoint | null> {
   const fetchImpl = input.fetchImpl ?? fetch;
   const now = input.now ?? Date.now;
-  let cache: { at: number; vehicles: readonly LiveVehicle[] } | null = null;
+  let cache: LiveFeedCacheEntry | null = null;
 
   return async (tripId) => {
     const stamped = now();
-    if (!cache || stamped - cache.at >= FEED_TTL_MS) {
-      const loaded = await loadFeed(fetchImpl);
-      if (loaded) {
-        cache = { at: stamped, vehicles: loaded };
-      }
-      return findLiveVehicle(loaded ?? [], tripId, serviceDate(stamped));
+    if (cache?.vehicles && stamped - cache.at < FEED_TTL_MS) {
+      return findLiveVehicle(cache.vehicles, tripId, serviceDate(stamped));
     }
-    return findLiveVehicle(cache.vehicles, tripId, serviceDate(stamped));
+    if (cache?.inFlight) {
+      const shared = await cache.inFlight;
+      return findLiveVehicle(shared ?? [], tripId, serviceDate(now()));
+    }
+
+    const inFlight = loadFeed(fetchImpl).then((loaded) => {
+      if (loaded) {
+        cache = { at: now(), vehicles: loaded };
+      } else if (cache?.inFlight === inFlight) {
+        cache = null;
+      }
+      return loaded;
+    });
+    cache = { at: stamped, inFlight };
+
+    try {
+      const loaded = await inFlight;
+      return findLiveVehicle(loaded ?? [], tripId, serviceDate(now()));
+    } catch {
+      if (cache?.inFlight === inFlight) {
+        cache = null;
+      }
+      return null;
+    }
   };
 }

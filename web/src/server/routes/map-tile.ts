@@ -1,38 +1,12 @@
 import type { Hono } from "hono";
+import { validateMapTileRequest, type TileCoords } from "../validation/map-tile-schema.js";
 
 const TILE_ENDPOINT = "https://cdn.digitransit.fi/map/v3/hsl-map";
 const TILE_TIMEOUT_MS = 7000;
 
-interface TileCoords {
-  x: number;
-  y: number;
-  z: number;
-}
-
 interface MapTileRouteOptions {
   fetchImpl?: typeof fetch;
   getApiKey?: () => string | undefined;
-}
-
-function integerParam(value: string | null): number | null {
-  if (!value || !/^\d+$/.test(value)) {
-    return null;
-  }
-  return Number(value);
-}
-
-function readTileCoords(params: URLSearchParams): TileCoords | null {
-  const z = integerParam(params.get("z"));
-  const x = integerParam(params.get("x"));
-  const y = integerParam(params.get("y"));
-  if (z == null || x == null || y == null || z > 19) {
-    return null;
-  }
-  const scale = 2 ** z;
-  if (x >= scale || y >= scale) {
-    return null;
-  }
-  return { x, y, z };
 }
 
 function missingTile(): Response {
@@ -80,11 +54,11 @@ export function registerMapTileRoute(app: Hono, options: MapTileRouteOptions = {
   const getApiKey = options.getApiKey || (() => process.env.DIGITRANSIT_API_KEY);
 
   app.get("/api/v1/map-tile", async (context) => {
-    const coords = readTileCoords(new URL(context.req.url).searchParams);
+    const validation = validateMapTileRequest(new URL(context.req.url).searchParams);
     const apiKey = getApiKey();
-    if (!coords || !apiKey) {
+    if (!validation.ok || !apiKey) {
       return missingTile();
     }
-    return fetchStreetTile({ apiKey, coords, fetchImpl });
+    return fetchStreetTile({ apiKey, coords: validation.value, fetchImpl });
   });
 }

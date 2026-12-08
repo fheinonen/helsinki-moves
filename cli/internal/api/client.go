@@ -9,9 +9,14 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 )
 
-const DefaultBaseURL = "https://helsinkimoves.fheinonen.eu"
+const (
+	DefaultBaseURL    = "https://helsinkimoves.fheinonen.eu"
+	DefaultTimeout    = 10 * time.Second
+	maxErrorBodyBytes = 64 * 1024
+)
 
 type Client struct {
 	baseURL string
@@ -19,7 +24,10 @@ type Client struct {
 }
 
 func NewClient(baseURL string) Client {
-	return Client{baseURL: baseURL, http: http.DefaultClient}
+	return Client{
+		baseURL: baseURL,
+		http:    &http.Client{Timeout: DefaultTimeout},
+	}
 }
 
 func (c Client) Geocode(query string) (GeocodeResponse, error) {
@@ -71,7 +79,7 @@ func (c Client) httpClient() *http.Client {
 	if c.http != nil {
 		return c.http
 	}
-	return http.DefaultClient
+	return &http.Client{Timeout: DefaultTimeout}
 }
 
 func (c Client) requestURL(endpoint string, values url.Values) (string, error) {
@@ -88,9 +96,11 @@ func checkAPIResponse(resp *http.Response) error {
 	if resp.StatusCode == http.StatusOK {
 		return nil
 	}
-	body, _ := io.ReadAll(resp.Body)
-	if message := normalizeAPIErrorBody(body); message != "" {
-		return fmt.Errorf("API error (%d): %s", resp.StatusCode, message)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+	if err == nil {
+		if message := normalizeAPIErrorBody(body); message != "" {
+			return fmt.Errorf("API error (%d): %s", resp.StatusCode, message)
+		}
 	}
 	return fmt.Errorf("API error (%d)", resp.StatusCode)
 }
@@ -106,10 +116,16 @@ func normalizeAPIErrorBody(body []byte) string {
 	}
 
 	var payload struct {
+		Error   string `json:"error"`
 		Message string `json:"message"`
 	}
-	if err := json.Unmarshal(body, &payload); err == nil && payload.Message != "" {
-		return payload.Message
+	if err := json.Unmarshal(body, &payload); err == nil {
+		if payload.Error != "" {
+			return payload.Error
+		}
+		if payload.Message != "" {
+			return payload.Message
+		}
 	}
 	return text
 }

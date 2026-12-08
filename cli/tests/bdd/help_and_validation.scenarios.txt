@@ -24,3 +24,19 @@ Feature: hm CLI help and validation
     Then stderr contains "Invalid mode \"ferry\""
     And stderr contains "bus, tram, rail, metro"
     And exit code is 2
+
+  Scenario: combined location and stop rejected
+    When the user runs hm with arguments:
+      """
+      -l Kamppi -s Talontie
+      """
+    Then stderr contains "Cannot combine --location and --stop"
+    And exit code is 2
+
+  Scenario: invalid results rejected
+    When the user runs hm with arguments:
+      """
+      -l Kamppi -r 0
+      """
+    Then stderr contains "Invalid results \"0\""
+    And exit code is 2

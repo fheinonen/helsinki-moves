@@ -90,7 +90,8 @@ function computeOrderedTokenCoverage(queryTokens: string[], labelTokens: string[
       continue;
     }
     for (; labelIndex < labelTokens.length; labelIndex += 1) {
-      if (!tokenMatches(queryToken, labelTokens[labelIndex])) {
+      const labelToken = labelTokens[labelIndex];
+      if (!labelToken || !tokenMatches(queryToken, labelToken)) {
         continue;
       }
       matched += 1;

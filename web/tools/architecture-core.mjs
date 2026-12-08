@@ -198,6 +198,79 @@ function checkRuntimeLeaks(filePath, layer, ast, violations) {
   });
 }
 
+function resolveImportTargetPath(filePath, specifier, knownPaths) {
+  let candidate = null;
+  if (specifier.startsWith("@client/")) {
+    candidate = `web/src/client/${specifier.slice("@client/".length)}`;
+  } else if (specifier.startsWith("@server/")) {
+    candidate = `web/src/server/${specifier.slice("@server/".length)}`;
+  } else if (specifier.startsWith("@shared/")) {
+    candidate = `web/src/shared/${specifier.slice("@shared/".length)}`;
+  } else if (specifier.startsWith(".")) {
+    candidate = path.posix.normalize(path.posix.join(path.posix.dirname(filePath), specifier));
+  }
+  if (!candidate) return null;
+
+  const stripped = candidate.replace(/\.(?:js|mjs|cjs|ts)$/, "");
+  for (const probe of [candidate, `${stripped}.ts`, `${stripped}/index.ts`]) {
+    if (knownPaths.has(probe)) {
+      return probe;
+    }
+  }
+  return `${stripped}.ts`;
+}
+
+function checkClientDirection(filePath, targetPath, specifier, violations) {
+  const isLowerClient =
+    filePath.startsWith("web/src/client/features/") ||
+    filePath.startsWith("web/src/client/services/") ||
+    filePath.startsWith("web/src/client/lib/");
+  if (isLowerClient && targetPath?.startsWith("web/src/client/app/")) {
+    violations.push({
+      code: "client-layer-direction",
+      file: filePath,
+      message: `lower client module must not import from app layer (${specifier})`,
+    });
+  }
+}
+
+function checkCircularDependencies(graph, violations) {
+  const state = new Map(); // 0/undefined = unvisited, 1 = visiting, 2 = done
+  const stack = [];
+  const reported = new Set();
+
+  function dfs(node) {
+    state.set(node, 1);
+    stack.push(node);
+    for (const neighbor of graph.get(node) ?? []) {
+      const neighborState = state.get(neighbor);
+      if (neighborState === 1) {
+        const cycleStart = stack.indexOf(neighbor);
+        const cycle = [...stack.slice(cycleStart), neighbor];
+        const key = [...cycle.slice(0, -1)].sort().join("->");
+        if (!reported.has(key)) {
+          reported.add(key);
+          violations.push({
+            code: "circular-dependency",
+            file: neighbor,
+            message: `circular import detected: ${cycle.join(" -> ")}`,
+          });
+        }
+      } else if (!neighborState && graph.has(neighbor)) {
+        dfs(neighbor);
+      }
+    }
+    stack.pop();
+    state.set(node, 2);
+  }
+
+  for (const node of [...graph.keys()].sort()) {
+    if (!state.get(node)) {
+      dfs(node);
+    }
+  }
+}
+
 function checkComplexity(filePath, ast, maxComplexity, violations) {
   if (!filePath.startsWith("web/src/")) return;
   walkAst(ast, (node, parent) => {
@@ -216,6 +289,8 @@ function checkComplexity(filePath, ast, maxComplexity, violations) {
 export function auditArchitecture(snapshot) {
   const maxComplexity = snapshot.maxComplexity ?? DEFAULT_MAX_CYCLOMATIC_COMPLEXITY;
   const violations = [];
+  const knownPaths = new Set(snapshot.files.map((file) => file.path));
+  const importGraph = new Map();
 
   for (const file of snapshot.files) {
     const layer = classifyLayer(file.path);
@@ -226,12 +301,20 @@ export function auditArchitecture(snapshot) {
       sourceType: "module",
     });
 
+    const targets = [];
     for (const specifier of collectModuleSpecifiers(ast)) {
       checkImportRule(file.path, layer, specifier, violations);
+      const targetPath = resolveImportTargetPath(file.path, specifier, knownPaths);
+      checkClientDirection(file.path, targetPath, specifier, violations);
+      if (targetPath && knownPaths.has(targetPath)) {
+        targets.push(targetPath);
+      }
     }
+    importGraph.set(file.path, targets);
     checkRuntimeLeaks(file.path, layer, ast, violations);
     checkComplexity(file.path, ast, maxComplexity, violations);
   }
 
+  checkCircularDependencies(importGraph, violations);
   return { violations };
 }

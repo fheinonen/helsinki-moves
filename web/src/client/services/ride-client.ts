@@ -1,3 +1,4 @@
+import { parseRideSnapshot } from "@shared/contracts/response-parsers";
 import type { RideSnapshot } from "@shared/domain/ride";
 
 export interface FetchRideInput {
@@ -29,5 +30,5 @@ export async function fetchRideSnapshot(input: FetchRideInput): Promise<RideSnap
   if (!response.ok) {
     return null;
   }
-  return (await response.json()) as RideSnapshot;
+  return parseRideSnapshot(await response.json());
 }

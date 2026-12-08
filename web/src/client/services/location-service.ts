@@ -1,4 +1,4 @@
-import type { Coordinates } from "@client/app/app-store";
+import type { Coordinates } from "@shared/domain/coordinates";
 
 export type LocationFailureCode = "permission-denied" | "unavailable";
 

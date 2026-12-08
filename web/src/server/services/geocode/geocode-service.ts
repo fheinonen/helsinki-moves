@@ -33,6 +33,9 @@ async function collectGeocodeCandidates(input: {
 
   for (let variantIndex = 0; variantIndex < input.textVariants.length; variantIndex += 1) {
     const queryVariant = input.textVariants[variantIndex];
+    if (queryVariant === undefined) {
+      continue;
+    }
     const candidates = await geocode({
       biasLat: input.biasLat,
       biasLon: input.biasLon,

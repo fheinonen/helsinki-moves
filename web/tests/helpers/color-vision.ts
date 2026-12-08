@@ -207,7 +207,7 @@ export function parseCssRgb(color: string): Rgb {
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
-export function colorVisionDistance(first: Rgb, second: Rgb, profile: ColorVisionProfile): number {
+function colorVisionDistance(first: Rgb, second: Rgb, profile: ColorVisionProfile): number {
   return deltaE00(
     rgbToLab(simulateColorVision(first, profile)),
     rgbToLab(simulateColorVision(second, profile))

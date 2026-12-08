@@ -10,8 +10,10 @@ import { createRideTransfersController } from "@client/features/ride/ride-transf
 import type { DeparturesClient } from "@client/services/departures-client";
 import type { LocationService } from "@client/services/location-service";
 import type { SpeechTranscribeClient } from "@client/services/speech-transcribe-client";
-import type { VoiceRecorder } from "@client/features/voice/browser-voice-recorder";
+import { createBrowserVoiceRecorder, type VoiceRecorder } from "@client/features/voice/browser-voice-recorder";
 import { createDigitransitService } from "@server/services/digitransit/client";
+import { createLiveVehicleReader } from "@server/services/hsl-realtime/vehicle-feed";
+import { readVehicleSpan } from "@server/services/vehicle-span/stream";
 import type { DeparturesSuccessResponse } from "@shared/contracts/departures-contract";
 import type { Departure } from "@shared/domain/departure";
 import type { Mode } from "@shared/domain/mode";
@@ -220,6 +222,18 @@ Feature: Formal model conformance of helsinki-moves state machines
     When the rider watches a BUS transfer while a second auto-mode poll resolves with TRAM
     Then the recorded transfers trace conforms to RideTransfersPolling
     And the watched BUS transfer remains visible in the watch card
+
+  Scenario: Browser voice recorder clears both timers and stops microphone tracks on late dataavailable settlement
+    When a browser voice recorder capture stops and receives late audio data before grace expiry
+    Then the recorded voice recorder trace conforms to BrowserVoiceRecorder
+
+  Scenario: Vehicle span SSE stream survives transient polling errors and preserves span-before-position ordering
+    When a vehicle span stream opens with place, emits span, hits a transient poll failure, and emits a newer position
+    Then the recorded vehicle span trace conforms to VehicleSpanStream
+
+  Scenario: Live vehicle feed cache deduplicates concurrent callers under single-flight semantics
+    When two concurrent live vehicle readers request the same trip during a shared fetch
+    Then the live feed upstream is called once and the trace conforms to NearbyStopsCache
   `,
   {
     createWorld: () => ({
@@ -998,6 +1012,249 @@ Feature: Formal model conformance of helsinki-moves state machines
         pattern: /^Then the watched BUS transfer remains visible in the watch card$/,
         run: ({ assert, world }) => {
           assert.equal(world.finalTransferMode, "BUS");
+        },
+      },
+      {
+        pattern:
+          /^When a browser voice recorder capture stops and receives late audio data before grace expiry$/,
+        run: async ({ world }) => {
+          const scheduled = new Map<number, () => void>();
+          let nextTimerId = 1;
+          let tracksOpen = true;
+          let settlementCount = 0;
+          const listeners = new Map<string, Array<(event: unknown) => void>>();
+
+          class FakeMediaRecorder {
+            static isTypeSupported() {
+              return true;
+            }
+            state = "inactive";
+            addEventListener(type: string, cb: (event: unknown) => void) {
+              const list = listeners.get(type) ?? [];
+              list.push(cb);
+              listeners.set(type, list);
+            }
+            requestData() {}
+            start() {
+              this.state = "recording";
+            }
+            stop() {
+              this.state = "inactive";
+              for (const cb of listeners.get("stop") ?? []) {
+                cb(new Event("stop"));
+              }
+            }
+          }
+
+          const recorder = createBrowserVoiceRecorder({
+            MediaRecorderCtor: FakeMediaRecorder as unknown as typeof MediaRecorder,
+            clearTimeoutImpl: (handle) => {
+              scheduled.delete(handle as unknown as number);
+            },
+            mediaDevices: {
+              async getUserMedia() {
+                return {
+                  getTracks: () => [
+                    {
+                      stop() {
+                        tracksOpen = false;
+                      },
+                    },
+                  ],
+                } as unknown as MediaStream;
+              },
+            },
+            setTimeoutImpl: (cb) => {
+              const id = nextTimerId++;
+              scheduled.set(id, cb);
+              return id as unknown as ReturnType<typeof setTimeout>;
+            },
+          });
+
+          const capturePromise = recorder.capture().then(() => {
+            settlementCount += 1;
+          });
+          await flushMicrotasks();
+
+          world.trace = [
+            {
+              state: {
+                graceTimerArmed: scheduled.size > 1,
+                hasData: false,
+                phase: "recording",
+                settlementCount,
+                stopTimerArmed: scheduled.has(1),
+                tracksOpen,
+              },
+            },
+          ];
+
+          const stopTimer = scheduled.get(1);
+          scheduled.delete(1);
+          stopTimer?.();
+          world.trace.push({
+            action: "StopTimerFire",
+            state: {
+              graceTimerArmed: scheduled.has(2),
+              phase: "stopping",
+              stopTimerArmed: scheduled.has(1),
+              tracksOpen,
+            },
+          });
+
+          const blob = new Blob([new Uint8Array([1, 2, 3])], { type: "audio/webm" });
+          for (const cb of listeners.get("dataavailable") ?? []) {
+            cb({ data: blob });
+          }
+          await capturePromise;
+
+          world.trace.push({
+            action: "DataAvailableAfterStop",
+            state: {
+              graceTimerArmed: scheduled.has(2),
+              hasData: true,
+              phase: "settled",
+              settlementCount,
+              stopTimerArmed: scheduled.has(1),
+              tracksOpen,
+            },
+          });
+        },
+      },
+      {
+        pattern: /^Then the recorded voice recorder trace conforms to BrowserVoiceRecorder$/,
+        run: ({ assert, world }) => {
+          world.conformanceStatus = verifyConformance("BrowserVoiceRecorder", world.trace);
+          assert.equal(world.conformanceStatus, "conforms");
+        },
+      },
+      {
+        pattern:
+          /^When a vehicle span stream opens with place, emits span, hits a transient poll failure, and emits a newer position$/,
+        run: async ({ world }) => {
+          let active = true;
+          let readIndex = 0;
+          const reads: Array<() => Promise<{ lat: number; lon: number } | null>> = [
+            async () => null,
+            async () => ({ lat: 60.17, lon: 24.94 }),
+            async () => {
+              throw new Error("transient feed timeout");
+            },
+            async () => ({ lat: 60.175, lon: 24.945 }),
+          ];
+
+          const stream = readVehicleSpan({
+            intervalMs: 1,
+            isActive: () => active,
+            readStop: async () => ({ lat: 60.18, lon: 24.95 }),
+            readVehicle: () => {
+              const fn = reads[Math.min(readIndex, reads.length - 1)];
+              readIndex += 1;
+              return fn ? fn() : Promise.resolve(null);
+            },
+            sleep: async () => undefined,
+          });
+
+          world.trace = [
+            { state: { clientActive: true, emittedPos: false, emittedSpan: false, phase: "init" } },
+          ];
+
+          const first = await stream.next();
+          if (!first.done && first.value.type === "place") {
+            world.trace.push({
+              action: "EmitPlaceAndWait",
+              state: { emittedPos: false, emittedSpan: false, phase: "waiting" },
+            });
+          }
+
+          const second = await stream.next();
+          if (!second.done && second.value.type === "span") {
+            world.trace.push({
+              action: "EmitSpan",
+              state: { emittedPos: false, emittedSpan: true, phase: "streaming" },
+            });
+          }
+
+          const third = await stream.next();
+          world.trace.push({
+            action: "TransientPollFailure",
+            state: { emittedSpan: true, phase: third.done ? "crashed" : "streaming" },
+          });
+          if (!third.done && third.value.type === "position") {
+            world.trace.push({
+              action: "EmitPosition",
+              state: { emittedPos: true, emittedSpan: true, phase: "streaming" },
+            });
+          }
+
+          active = false;
+          await stream.return(undefined);
+          world.trace.push({
+            action: "ClientDisconnect",
+            state: { clientActive: false, phase: "closed" },
+          });
+        },
+      },
+      {
+        pattern: /^Then the recorded vehicle span trace conforms to VehicleSpanStream$/,
+        run: ({ assert, world }) => {
+          world.conformanceStatus = verifyConformance("VehicleSpanStream", world.trace);
+          assert.equal(world.conformanceStatus, "conforms");
+        },
+      },
+      {
+        pattern: /^When two concurrent live vehicle readers request the same trip during a shared fetch$/,
+        run: async ({ world }) => {
+          const deferred = createDeferred<Response>();
+          let fetchCount = 0;
+          const reader = createLiveVehicleReader({
+            fetchImpl: async () => {
+              fetchCount += 1;
+              return deferred.promise;
+            },
+            now: () => CLOCK_MS,
+          });
+
+          world.trace = [{ state: { cacheGen: 0, cacheState: "empty" } }];
+          const p1 = reader("HSL:1004_20260307_La_1_1000");
+          world.trace.push({
+            action: "RequestMiss",
+            params: ["c1"],
+            state: { cacheGen: fetchCount, cacheState: "inflight" },
+          });
+          const p2 = reader("HSL:1004_20260307_La_1_1000");
+          world.trace.push({
+            action: "RequestJoinInFlight",
+            params: ["c2"],
+            state: { cacheGen: fetchCount, cacheState: "inflight" },
+          });
+
+          deferred.resolve(new Response(new Uint8Array(), { status: 200 }));
+          await Promise.all([p1, p2]);
+          world.upstreamFetchCount = fetchCount;
+          world.trace.push({
+            action: "UpstreamSucceed",
+            params: [1],
+            state: { cacheGen: 1, cacheState: "value" },
+          });
+          world.trace.push({
+            action: "CallerReceiveSuccess",
+            params: ["c1"],
+            state: { callerState: { "...": 0, c1: "ok" } },
+          });
+          world.trace.push({
+            action: "CallerReceiveSuccess",
+            params: ["c2"],
+            state: { callerState: { "...": 0, c2: "ok" } },
+          });
+        },
+      },
+      {
+        pattern: /^Then the live feed upstream is called once and the trace conforms to NearbyStopsCache$/,
+        run: ({ assert, world }) => {
+          assert.equal(world.upstreamFetchCount, 1);
+          world.conformanceStatus = verifyConformance("NearbyStopsCache", world.trace);
+          assert.equal(world.conformanceStatus, "conforms");
         },
       },
     ],

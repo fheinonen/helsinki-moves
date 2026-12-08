@@ -65,6 +65,32 @@ export const FORMAL_CHECKS = [
     expectedStatus: "invariant",
     spec: "RideTransfersPolling.tla",
   },
+  {
+    config: "BrowserVoiceRecorder.cfg",
+    expectedExitCode: 0,
+    expectedStatus: "ok",
+    spec: "BrowserVoiceRecorder.tla",
+  },
+  {
+    config: "BrowserVoiceRecorderBroken.cfg",
+    expectedExitCode: 12,
+    expectedName: "SettledCleansResources",
+    expectedStatus: "invariant",
+    spec: "BrowserVoiceRecorder.tla",
+  },
+  {
+    config: "VehicleSpanStream.cfg",
+    expectedExitCode: 0,
+    expectedStatus: "ok",
+    spec: "VehicleSpanStream.tla",
+  },
+  {
+    config: "VehicleSpanStreamBroken.cfg",
+    expectedExitCode: 12,
+    expectedName: "TransientErrorNeverCrashesActiveStream",
+    expectedStatus: "invariant",
+    spec: "VehicleSpanStream.tla",
+  },
 ];
 
 export function parseEverystateJson(stdout) {

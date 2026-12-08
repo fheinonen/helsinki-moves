@@ -17,7 +17,7 @@ export function createEmptyFilterState(): FilterState {
   };
 }
 
-export function countActiveFilters(filterState: FilterState): number {
+function countActiveFilters(filterState: FilterState): number {
   return (
     filterState.destinations.length +
     filterState.lines.length +

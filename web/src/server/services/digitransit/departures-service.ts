@@ -107,25 +107,17 @@ function buildStation(stop: Stop, departures: Departure[]): StopStation {
   };
 }
 
-function readRequestOrigin(request: DeparturesRequest): { lat: number; lon: number } | null {
-  if (request.lat == null || request.lon == null) {
-    return null;
-  }
-  return { lat: request.lat, lon: request.lon };
-}
-
 async function resolveSearchOrigin(
   service: DigitransitService,
   request: DeparturesRequest,
 ): Promise<{ lat: number; lon: number } | null> {
-  const requestOrigin = readRequestOrigin(request);
-  if (requestOrigin) {
-    return requestOrigin;
+  if (request.origin.kind === "coords") {
+    return { lat: request.origin.lat, lon: request.origin.lon };
   }
-  if (!request.stopId || !service.getStopPoint) {
+  if (!service.getStopPoint) {
     return null;
   }
-  return service.getStopPoint(request.stopId);
+  return service.getStopPoint(request.origin.stopId);
 }
 
 interface LoadedDepartures {
@@ -163,19 +155,17 @@ export class DeparturesService {
       return buildEmptyResponse(request.mode, loaded.availableModes);
     }
 
+    const glance = selectGlanceDepartures({
+      departures: filterDeparturesBySelections(loaded.departures, requestSelections(request)),
+      mode: request.mode,
+      nowMs,
+    });
     return {
       availableModes: loaded.availableModes,
       filterOptions: buildFilterOptions(loaded.departures),
       mode: request.mode,
       selectedStopId: loaded.selectedStop.id,
-      station: buildStation(
-        loaded.selectedStop,
-        selectGlanceDepartures({
-          departures: filterDeparturesBySelections(loaded.departures, requestSelections(request)),
-          mode: request.mode,
-          nowMs,
-        })
-      ),
+      station: buildStation(loaded.selectedStop, glance),
       stops: loaded.stops,
     };
   }
@@ -190,13 +180,14 @@ export class DeparturesService {
       return { departures: [] };
     }
 
+    const later = selectLaterDepartures({
+      after,
+      departures: filterDeparturesBySelections(loaded.departures, requestSelections(request)),
+      mode: request.mode,
+      nowMs,
+    });
     return {
-      departures: selectLaterDepartures({
-        after,
-        departures: filterDeparturesBySelections(loaded.departures, requestSelections(request)),
-        mode: request.mode,
-        nowMs,
-      }),
+      departures: later,
     };
   }
 
@@ -217,7 +208,7 @@ export class DeparturesService {
     const availableModes = collectAvailableModes(nearbyStops);
     const modeStops = filterModeStops(nearbyStops, getUpstreamMode(request.mode));
     const stops = buildSelectableStops(modeStops);
-    const selectedStop = selectStop(stops, request.stopId);
+    const selectedStop = selectStop(stops, request.origin.stopId);
     if (!selectedStop) {
       return { availableModes, kind: "no-mode-stops" };
     }

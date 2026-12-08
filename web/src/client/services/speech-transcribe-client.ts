@@ -1,12 +1,12 @@
-import type { SpeechTranscribeErrorResponse, SpeechTranscribeRequest, SpeechTranscribeSuccessResponse } from "@shared/contracts/speech-contract";
+import type {
+  SpeechTranscribeErrorResponse,
+  SpeechTranscribeRequest,
+} from "@shared/contracts/speech-contract";
+import { parseSpeechTranscribeSuccessResponse } from "@shared/contracts/response-parsers";
 import { createVoiceError } from "@client/features/voice/voice-errors";
 
 export interface SpeechTranscribeClient {
   transcribe(payload: SpeechTranscribeRequest): Promise<string>;
-}
-
-function isSuccessPayload(value: unknown): value is SpeechTranscribeSuccessResponse {
-  return typeof value === "object" && value !== null && "transcript" in value;
 }
 
 function isErrorPayload(value: unknown): value is SpeechTranscribeErrorResponse {
@@ -52,14 +52,14 @@ export function createBrowserSpeechTranscribeClient(input: {
         body: JSON.stringify(payload),
       });
 
-      const json = (await response.json()) as SpeechTranscribeSuccessResponse | SpeechTranscribeErrorResponse;
+      const json: unknown = await response.json();
       if (!response.ok) {
         throw mapSpeechTranscribeError(
           response.status,
           isErrorPayload(json) ? json.error || "" : ""
         );
       }
-      return isSuccessPayload(json) ? json.transcript : "";
+      return parseSpeechTranscribeSuccessResponse(json)?.transcript ?? "";
     },
   };
 }

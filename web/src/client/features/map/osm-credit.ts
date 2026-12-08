@@ -1,4 +1,4 @@
-export const OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright";
+const OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright";
 
 export const OSM_MAP_CREDIT = "© OpenStreetMap contributors, HSL, ODbL";
 

@@ -3,6 +3,7 @@ import type { RideSnapshot } from "../../shared/domain/ride.js";
 import type { GeoPoint } from "../../shared/domain/vehicle-span.js";
 import { createLiveVehicleReader } from "../services/hsl-realtime/vehicle-feed.js";
 import type { DigitransitService } from "../services/digitransit/types.js";
+import { validateRideRequest } from "../validation/ride-schema.js";
 
 interface RideRouteOptions {
   digitransitService: DigitransitService;
@@ -37,11 +38,11 @@ export function registerRideRoute(app: Hono, options: RideRouteOptions): void {
       return context.json({ error: "Ride tracking is not available." }, 404);
     }
 
-    const url = new URL(context.req.url);
-    const tripId = url.searchParams.get("tripId")?.trim() || "";
-    if (!tripId) {
-      return context.json({ error: "Missing tripId." }, 400);
+    const validation = validateRideRequest(new URL(context.req.url).searchParams);
+    if (!validation.ok) {
+      return context.json({ error: validation.error }, 400);
     }
+    const { tripId } = validation.value;
 
     const ride = await readRide(tripId);
     if (!ride) {

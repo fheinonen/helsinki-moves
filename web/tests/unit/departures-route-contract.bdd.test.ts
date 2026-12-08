@@ -69,6 +69,19 @@ Feature: Departures route contract
     Given Digitransit returns grouped stop members with interleaved line departures
     When the departures route handles a nearby bus request with selected stop HSL:STOP_A and line 550
     Then the filtered station departures stay in chronological order
+
+  Scenario: Departures route accepts valid results while preserving the glance board
+    Given Digitransit returns nearby bus stops and departures
+    When the departures route handles a nearby bus request limited to 2 results
+    Then the departures response status is 200
+    And the station returns 3 departures
+
+  Scenario: Departures route returns specific validation errors for invalid mode and results
+    Given Digitransit returns no nearby bus stops
+    When the departures route handles a request with invalid mode FERRY
+    Then the departures error response is 400 with invalid mode
+    When the departures route handles a request with invalid results 0
+    Then the departures error response is 400 with invalid results
   `,
   {
     createWorld: () => ({}),
@@ -397,6 +410,57 @@ Feature: Departures route contract
               "2026-03-07T10:14:00.000Z:Kamppi",
             ].join("|")
           );
+        },
+      },
+      {
+        pattern: /^When the departures route handles a nearby bus request limited to (\d+) results$/,
+        run: async ({ args, world }) => {
+          if (!world.service) {
+            throw new Error("Expected Digitransit service");
+          }
+          const app = createApp({ digitransitService: world.service, now: () => FIXTURE_NOW_MS });
+          world.response = await app.request(
+            `http://localhost/api/v1/departures?lat=60.17&lon=24.94&mode=BUS&stopId=HSL:STOP_A&results=${args[0]}`
+          );
+          world.payload = (await world.response.json()) as DeparturesSuccessResponse;
+        },
+      },
+      {
+        pattern: /^Then the station returns (\d+) departures$/,
+        run: ({ args, assert, world }) => {
+          assert.equal(world.payload?.station?.departures.length, Number(args[0]));
+        },
+      },
+      {
+        pattern: /^When the departures route handles a request with invalid mode (.+)$/,
+        run: async ({ args, world }) => {
+          if (!world.service) {
+            throw new Error("Expected Digitransit service");
+          }
+          const app = createApp({ digitransitService: world.service, now: () => FIXTURE_NOW_MS });
+          world.response = await app.request(
+            `http://localhost/api/v1/departures?lat=60.17&lon=24.94&mode=${args[0]}`
+          );
+        },
+      },
+      {
+        pattern: /^When the departures route handles a request with invalid results (.+)$/,
+        run: async ({ args, world }) => {
+          if (!world.service) {
+            throw new Error("Expected Digitransit service");
+          }
+          const app = createApp({ digitransitService: world.service, now: () => FIXTURE_NOW_MS });
+          world.response = await app.request(
+            `http://localhost/api/v1/departures?lat=60.17&lon=24.94&mode=BUS&results=${args[0]}`
+          );
+        },
+      },
+      {
+        pattern: /^Then the departures error response is (\d+) with (.+)$/,
+        run: async ({ args, assert, world }) => {
+          assert.equal(world.response?.status, Number(args[0]));
+          const body = (await world.response?.json()) as { error?: string };
+          assert.equal(body.error, args[1]);
         },
       },
     ],

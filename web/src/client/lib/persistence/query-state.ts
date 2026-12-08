@@ -1,7 +1,20 @@
-import type { AppState } from "@client/app/app-store";
 import type { FilterState } from "@shared/domain/filter";
-import { parseMode } from "@shared/domain/mode";
+import { parseMode, type Mode } from "@shared/domain/mode";
 import { parseAppView, type AppView } from "@shared/domain/ride";
+
+export interface QuerySyncState {
+  activeMode: Mode;
+  activeView: AppView;
+  filters: Pick<FilterState, "destinations" | "lines" | "stopId">;
+  ride?: {
+    boardedStopId: string | null;
+    exitStopId: string | null;
+    transferMode: Mode | null;
+    transferTripId: string | null;
+    tripId: string | null;
+  };
+  selectedStopId: string | null;
+}
 
 export interface HistoryLike {
   replaceState(
@@ -17,7 +30,7 @@ export interface LocationLike {
   search: string;
 }
 
-export function readModeFromSearch(search: string): AppState["activeMode"] {
+export function readModeFromSearch(search: string): Mode {
   const searchParams = new URLSearchParams(search);
   const modeParam = String(searchParams.get("mode") || "").trim().toUpperCase();
   return parseMode(modeParam, "RAIL");
@@ -31,7 +44,7 @@ export function readViewFromSearch(search: string): AppView {
 export function readRideFromSearch(search: string): {
   boardedStopId: string | null;
   exitStopId: string | null;
-  transferMode: AppState["activeMode"] | null;
+  transferMode: Mode | null;
   transferTripId: string | null;
   tripId: string | null;
 } {
@@ -100,7 +113,7 @@ function appendValues(params: URLSearchParams, key: string, values: string[]): v
   }
 }
 
-function appendRideParams(params: URLSearchParams, state: AppState): void {
+function appendRideParams(params: URLSearchParams, state: QuerySyncState): void {
   if (state.activeView === "ride") {
     params.set("view", "ride");
   }
@@ -109,10 +122,10 @@ function appendRideParams(params: URLSearchParams, state: AppState): void {
     return;
   }
   params.set("trip", tripId);
-  if (state.ride.boardedStopId?.trim()) {
+  if (state.ride?.boardedStopId?.trim()) {
     params.set("boarded", state.ride.boardedStopId.trim());
   }
-  if (state.ride.exitStopId?.trim()) {
+  if (state.ride?.exitStopId?.trim()) {
     params.set("exit", state.ride.exitStopId.trim());
     if (state.ride.transferTripId?.trim()) {
       if (state.ride.transferMode) {
@@ -123,7 +136,7 @@ function appendRideParams(params: URLSearchParams, state: AppState): void {
   }
 }
 
-export function buildSearchFromState(state: AppState): string {
+export function buildSearchFromState(state: QuerySyncState): string {
   const params = new URLSearchParams();
   params.set("mode", state.activeMode.toLowerCase());
 
@@ -145,7 +158,7 @@ export function buildSearchFromState(state: AppState): string {
 export function syncUrlFromState(input: {
   historyRef: HistoryLike;
   locationRef: LocationLike;
-  state: AppState;
+  state: QuerySyncState;
 }): void {
   const nextSearch = buildSearchFromState(input.state);
   if (nextSearch === input.locationRef.search) {

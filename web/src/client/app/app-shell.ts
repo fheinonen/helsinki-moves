@@ -27,13 +27,11 @@ function shownStopId(state: AppState): string {
   return state.filters.stopId || state.selectedStopId || "";
 }
 
-interface VehicleSpanOpener {
-  (input: {
+type VehicleSpanOpener = (input: {
     onEvent: (event: VehicleSpanEvent) => void;
     stopId: string;
     tripId: string;
-  }): () => void;
-}
+  }) => () => void
 
 interface RenderAppShellOptions {
   controller: AppController;
@@ -124,7 +122,10 @@ function isStrictPaintPrefix(previous: readonly Departure[], next: readonly Depa
   if (next.length <= previous.length) {
     return false;
   }
-  return previous.every((departure, index) => departurePaintKey(departure) === departurePaintKey(next[index]));
+  return previous.every((departure, index) => {
+    const candidate = next[index];
+    return candidate !== undefined && departurePaintKey(departure) === departurePaintKey(candidate);
+  });
 }
 
 function countActiveFilters(state: AppState): number {
@@ -270,6 +271,9 @@ function createVoiceChoicesView(
 
       for (let index = 0; index < state.voice.choices.length; index += 1) {
         const choice = state.voice.choices[index];
+        if (!choice) {
+          continue;
+        }
         const button = documentRef.createElement("button");
         button.className = "voice-choice";
         button.dataset.voiceChoice = String(index);
@@ -373,7 +377,11 @@ function createDeparturesTableView(
       const colors = destinationColors.colorsFor(departures.map((departure) => departure.destination));
       const start = replace ? 0 : prior.length;
       for (let index = start; index < departures.length; index += 1) {
-        paintDeparture(departures[index], state.activeMode, colors[index]);
+        const departure = departures[index];
+        if (!departure) {
+          continue;
+        }
+        paintDeparture(departure, state.activeMode, colors[index] ?? "");
       }
     },
   };
@@ -653,7 +661,8 @@ export function renderAppShell(options: RenderAppShellOptions): () => void {
   const rideDestinationColors = createDestinationColorBook();
   const colorForDestination = (destination: string): string =>
     destinationColors.peekColor(destination) ??
-    rideDestinationColors.colorsFor([destination])[0];
+    rideDestinationColors.colorsFor([destination])[0] ??
+    "";
 
   let walk!: WalkSession;
   let mapExpanded = false;

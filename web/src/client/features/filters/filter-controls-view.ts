@@ -1,22 +1,36 @@
-import type { AppController } from "@client/app/app-controller";
-import type { AppState } from "@client/app/app-store";
-import { buildFilterSummary } from "@shared/domain/filter";
+import { buildFilterSummary, type FilterOption, type FilterState } from "@shared/domain/filter";
+import type { Stop } from "@shared/domain/stop";
+
+export interface FilterControlsController {
+  toggleDestinationFilter(destination: string): Promise<void>;
+  toggleLineFilter(line: string): Promise<void>;
+}
+
+export interface FilterControlsState {
+  filterOptions: {
+    destinations: FilterOption[];
+    lines: FilterOption[];
+  };
+  filters: FilterState;
+  station: { stopName: string } | null;
+  stops: Stop[];
+}
 
 interface CreateFilterControlsViewOptions {
-  controller: AppController;
+  controller: FilterControlsController;
   documentRef: Document;
 }
 
 export interface FilterControlsView {
   element: HTMLElement;
-  sync(state: AppState): void;
+  sync(state: FilterControlsState): void;
 }
 
 interface FilterButtonGroupRenderer {
   sync(activeValues: string[], options: Array<{ count: number; value: string }>): void;
 }
 
-function resolveSelectedStopName(state: AppState): string | null {
+function resolveSelectedStopName(state: FilterControlsState): string | null {
   return (
     state.stops.find((stop) => stop.id === state.filters.stopId)?.name ||
     state.station?.stopName ||

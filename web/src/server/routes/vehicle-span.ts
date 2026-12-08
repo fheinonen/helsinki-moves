@@ -4,6 +4,7 @@ import type { GeoPoint } from "../../shared/domain/vehicle-span.js";
 import { createLiveVehicleReader } from "../services/hsl-realtime/vehicle-feed.js";
 import { readVehicleSpan } from "../services/vehicle-span/stream.js";
 import type { DigitransitService } from "../services/digitransit/types.js";
+import { validateVehicleSpanRequest } from "../validation/vehicle-span-schema.js";
 
 const SPAN_POLL_MS = 3000;
 
@@ -57,12 +58,11 @@ export function registerVehicleSpanRoute(app: Hono, options: VehicleSpanRouteOpt
       return context.json({ error: "Vehicle position is not available." }, 404);
     }
 
-    const url = new URL(context.req.url);
-    const stopId = url.searchParams.get("stopId")?.trim() || "";
-    const tripId = url.searchParams.get("tripId")?.trim() || "";
-    if (!stopId || !tripId) {
-      return context.json({ error: "Vehicle position is not available." }, 400);
+    const validation = validateVehicleSpanRequest(new URL(context.req.url).searchParams);
+    if (!validation.ok) {
+      return context.json({ error: validation.error }, 400);
     }
+    const { stopId, tripId } = validation.value;
 
     let active = true;
     let polls = 0;

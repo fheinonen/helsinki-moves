@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import type { Departure } from "../../shared/domain/departure.js";
-import { MODES, parseMode, type Mode } from "../../shared/domain/mode.js";
+import { MODES, parseUpstreamMode, type Mode } from "../../shared/domain/mode.js";
 import {
   chooseDefaultTransferMode,
   TRANSFER_RADIUS_METERS,
@@ -10,6 +10,7 @@ import {
 import { buildSelectableStops } from "../services/digitransit/departures-normalizer.js";
 import type { DigitransitService, NearbyStopNode } from "../services/digitransit/types.js";
 import { transferFetchWindow } from "../services/glance/glance-horizon.js";
+import { validateTransfersRequest } from "../validation/transfers-schema.js";
 
 const PRE_ARRIVAL_WINDOW_MS = 5 * 60_000;
 const TRANSFER_HORIZON_SECONDS = 50 * 60;
@@ -20,37 +21,10 @@ interface TransfersRouteOptions {
   digitransitService: DigitransitService;
 }
 
-function parseFiniteNumber(raw: string | null): number | null {
-  if (!raw || !raw.trim()) {
-    return null;
-  }
-  const value = Number(raw);
-  return Number.isFinite(value) ? value : null;
-}
-
-function parseArrivalMs(raw: string | null): number | null {
-  if (!raw || !raw.trim()) {
-    return null;
-  }
-  const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? ms : null;
-}
-
-function normalizeUpstreamMode(raw: string | undefined): Mode | null {
-  const upper = String(raw || "").trim().toUpperCase();
-  if (upper === "SUBWAY") {
-    return "METRO";
-  }
-  if (upper === "RAIL" || upper === "TRAM" || upper === "METRO" || upper === "BUS") {
-    return upper;
-  }
-  return null;
-}
-
 function groupStopsByMode(nodes: readonly NearbyStopNode[]): Map<Mode, NearbyStopNode[]> {
   const grouped = new Map<Mode, NearbyStopNode[]>();
   for (const node of nodes) {
-    const mode = normalizeUpstreamMode(node.stop.vehicleMode);
+    const mode = parseUpstreamMode(node.stop.vehicleMode);
     if (!mode) {
       continue;
     }
@@ -66,14 +40,6 @@ function groupStopsByMode(nodes: readonly NearbyStopNode[]): Map<Mode, NearbySto
 
 function orderedAvailableModes(grouped: Map<Mode, NearbyStopNode[]>): Mode[] {
   return MODES.filter((mode) => (grouped.get(mode)?.length ?? 0) > 0);
-}
-
-function parseRequestedMode(raw: string | null, available: readonly Mode[]): Mode | null {
-  if (!raw || !raw.trim()) {
-    return null;
-  }
-  const parsed = parseMode(raw.trim().toUpperCase(), "BUS");
-  return available.includes(parsed) ? parsed : null;
 }
 
 function toTransferOption(input: {
@@ -140,15 +106,12 @@ export function registerTransfersRoute(app: Hono, options: TransfersRouteOptions
   const { digitransitService } = options;
 
   app.get("/api/v1/transfers", async (context) => {
-    const url = new URL(context.req.url);
-    const lat = parseFiniteNumber(url.searchParams.get("lat"));
-    const lon = parseFiniteNumber(url.searchParams.get("lon"));
-    const arrivalMs = parseArrivalMs(url.searchParams.get("arrivalIso"));
-    if (lat == null || lon == null || arrivalMs == null) {
-      return context.json({ error: "Missing or invalid transfer parameters." }, 400);
+    const validation = validateTransfersRequest(new URL(context.req.url).searchParams);
+    if (!validation.ok) {
+      return context.json({ error: validation.error }, 400);
     }
 
-    const rideMode = parseMode(url.searchParams.get("rideMode")?.trim().toUpperCase(), "BUS");
+    const { arrivalMs, lat, lon, requestedMode, rideMode } = validation.value;
     const nearby = await digitransitService.getNearbyStops({
       lat,
       lon,
@@ -157,7 +120,7 @@ export function registerTransfersRoute(app: Hono, options: TransfersRouteOptions
     const grouped = groupStopsByMode(nearby);
     const availableModes = orderedAvailableModes(grouped);
     const selectedMode =
-      parseRequestedMode(url.searchParams.get("mode"), availableModes) ??
+      (requestedMode && availableModes.includes(requestedMode) ? requestedMode : null) ??
       chooseDefaultTransferMode(availableModes, rideMode);
 
     if (!selectedMode) {

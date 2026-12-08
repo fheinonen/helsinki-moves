@@ -1,3 +1,3 @@
-- In `web/`, run `npm run test:quick` (and `npm run test:formal` + coverage before commit).
+- In `web/`, run `npm run test:quick` during iteration and `npm run test` + `npm run perf:bundle` + `npm run test:contract` before commit.
 - In `cli/`, run `make ci`.
-- Commit changes with `jj`.
+- Commit changes with `jj` (or `git` if `jj` is not installed).

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,19 +34,15 @@ func Run(opts Options, argv []string, stdout, stderr io.Writer) int {
 		return exitInvalid
 	}
 
-	if cfg.Help {
-		fmt.Fprint(stdout, args.HelpText())
-		return exitOK
-	}
-
-	if cfg.Location == "" && cfg.Stop == "" {
-		fmt.Fprintln(stderr, "Missing --location or --stop. Run hm --help for usage.")
+	cmd, err := args.Resolve(cfg)
+	if err != nil {
+		fmt.Fprintln(stderr, err.Error())
 		return exitInvalid
 	}
 
-	mode := cfg.Mode
-	if mode == "" {
-		mode = "bus"
+	if cmd.Help {
+		fmt.Fprint(stdout, args.HelpText())
+		return exitOK
 	}
 
 	baseURL, err := resolveBaseURL(opts.BaseURL)
@@ -56,14 +53,10 @@ func Run(opts Options, argv []string, stdout, stderr io.Writer) int {
 
 	client := api.NewClient(baseURL)
 	service := departures.NewService(client)
-	if cfg.All {
-		return runAllModes(opts, service, cfg, stdout, stderr)
+	if cmd.Lookup.All {
+		return runAllModes(opts, service, *cmd.Lookup, stdout, stderr)
 	}
-	if !args.IsValidMode(mode) {
-		fmt.Fprintf(stderr, "Invalid mode %q. Valid: bus, tram, rail, metro\n", mode)
-		return exitInvalid
-	}
-	return runSingleMode(opts, service, cfg, mode, stdout, stderr)
+	return runSingleMode(opts, service, *cmd.Lookup, stdout, stderr)
 }
 
 func resolveBaseURL(raw string) (string, error) {
@@ -76,13 +69,21 @@ func resolveBaseURL(raw string) (string, error) {
 	return raw, nil
 }
 
-func runSingleMode(opts Options, service departures.Service, cfg args.Config, mode string, stdout, stderr io.Writer) int {
+func formatResultsParam(results int) string {
+	if results <= 0 {
+		return ""
+	}
+	return strconv.Itoa(results)
+}
+
+func runSingleMode(opts Options, service departures.Service, plan args.LookupPlan, stdout, stderr io.Writer) int {
+	mode := string(plan.Mode)
 	result, err := service.Lookup(departures.Query{
-		Text:             queryText(cfg),
+		Text:             plan.Target.Text,
 		Mode:             mode,
-		Line:             cfg.Line,
-		Results:          cfg.Results,
-		UseStopPrecision: cfg.Stop != "",
+		Line:             plan.Line,
+		Results:          formatResultsParam(plan.Results),
+		UseStopPrecision: plan.Target.Kind == args.TargetStop,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "Could not reach Helsinki Moves API. %v\n", err)
@@ -95,15 +96,15 @@ func runSingleMode(opts Options, service departures.Service, cfg args.Config, mo
 	case result.Geocode.Location == nil:
 		return writeNoMatchGeocode(result.Geocode.Query, stderr)
 	default:
-		return writeDepartures(opts, result, mode, cfg.JSON, stdout, stderr)
+		return writeDepartures(opts, result, mode, plan.Results, plan.JSON, stdout, stderr)
 	}
 }
 
-func runAllModes(opts Options, service departures.Service, cfg args.Config, stdout, stderr io.Writer) int {
+func runAllModes(opts Options, service departures.Service, plan args.LookupPlan, stdout, stderr io.Writer) int {
 	result, err := service.LookupAll(departures.Query{
-		Text:    queryText(cfg),
-		Line:    cfg.Line,
-		Results: cfg.Results,
+		Text:    plan.Target.Text,
+		Line:    plan.Line,
+		Results: formatResultsParam(plan.Results),
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "Could not reach Helsinki Moves API. %v\n", err)
@@ -119,19 +120,19 @@ func runAllModes(opts Options, service departures.Service, cfg args.Config, stdo
 		for _, mode := range result.WarningModes {
 			fmt.Fprintf(stderr, "Warning: %s departures unavailable\n", mode)
 		}
-		return writeAllDepartures(opts, result.Geocode.Location.Label, result.Departures, cfg.JSON, stdout, stderr)
+		return writeAllDepartures(opts, result.Geocode.Location.Label, result.Departures, plan.Results, plan.JSON, stdout, stderr)
 	}
 }
 
-func queryText(cfg args.Config) string {
-	if cfg.Location != "" {
-		return cfg.Location
+func limitSlice[T any](items []T, limit int) []T {
+	if limit > 0 && len(items) > limit {
+		return items[:limit]
 	}
-	return cfg.Stop
+	return items
 }
 
-func writeDepartures(opts Options, result departures.Result, mode string, asJSON bool, stdout, stderr io.Writer) int {
-	items := result.Departures.DepartureList()
+func writeDepartures(opts Options, result departures.Result, mode string, maxResults int, asJSON bool, stdout, stderr io.Writer) int {
+	items := limitSlice(result.Departures.DepartureList(), maxResults)
 	if asJSON {
 		return writeDeparturesJSON(items, stdout)
 	}
@@ -161,7 +162,8 @@ func writeDeparturesJSON(items []api.Departure, stdout io.Writer) int {
 	return exitOK
 }
 
-func writeAllDepartures(opts Options, label string, items []departures.MergedDeparture, asJSON bool, stdout, stderr io.Writer) int {
+func writeAllDepartures(opts Options, label string, items []departures.MergedDeparture, maxResults int, asJSON bool, stdout, stderr io.Writer) int {
+	items = limitSlice(items, maxResults)
 	if asJSON {
 		return writeAllDeparturesJSON(items, stdout)
 	}

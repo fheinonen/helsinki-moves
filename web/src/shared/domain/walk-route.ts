@@ -48,21 +48,27 @@ function pointBetween(start: GeoPoint, end: GeoPoint, fraction: number): GeoPoin
 }
 
 export function walkMidpoint(points: readonly GeoPoint[]): GeoPoint {
-  const lengths = points.slice(1).map((point, index) => segmentLength(points[index], point));
+  const first = points[0];
+  if (!first) {
+    return { lat: 0, lon: 0 };
+  }
+  const lengths = points.slice(1).map((point, index) => segmentLength(points[index] ?? first, point));
   const total = lengths.reduce((sum, length) => sum + length, 0);
   if (total === 0) {
-    return points[0];
+    return first;
   }
   let remaining = total / 2;
   for (let index = 0; index < lengths.length; index += 1) {
-    const length = lengths[index];
+    const length = lengths[index] ?? 0;
     if (remaining <= length || index === lengths.length - 1) {
       const fraction = length === 0 ? 0 : remaining / length;
-      return pointBetween(points[index], points[index + 1], fraction);
+      const start = points[index] ?? first;
+      const end = points[index + 1] ?? start;
+      return pointBetween(start, end, fraction);
     }
     remaining -= length;
   }
-  return points[0];
+  return first;
 }
 
 export function formatWalkMinutes(seconds: number): string {

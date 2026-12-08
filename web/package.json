@@ -45,20 +45,20 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
-    "everystate": "^0.4.1",
+    "everystate": "^0.4.6",
     "fast-check": "^4.11.0",
     "jsdom": "^31.0.1",
     "knip": "^6.53.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8",
+    "vite": "^8.4.1",
     "vitest": "^5.0.5"
   },
   "dependencies": {
-    "hono": "^4.13.22"
+    "hono": "^4.13.23"
   }
 }

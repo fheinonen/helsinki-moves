@@ -6,8 +6,10 @@ const devServer = resolveViteDevServerConfig();
 
 function minifyHtml(html: string): string {
   return html
+    .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/>\s+</g, "><")
     .replace(/\s{2,}/g, " ")
+    .replace(/\s+\/>/g, ">")
     .trim();
 }
 
@@ -43,6 +45,11 @@ export default defineConfig({
     port: 4173,
   },
   build: {
+    cssCodeSplit: true,
+    cssMinify: "lightningcss",
+    modulePreload: {
+      polyfill: false,
+    },
     outDir: "dist",
     sourcemap: false,
     target: "es2024",

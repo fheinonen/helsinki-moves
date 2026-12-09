@@ -68,13 +68,16 @@ function createButtonGroupRenderer(input: {
 
       const activeValueSet = new Set(activeValues);
       const renderedValues = new Set<string>();
+      const pendingNew = container.childElementCount === 0 ? documentRef.createDocumentFragment() : null;
 
-      for (const option of options) {
+      for (let index = 0; index < options.length; index += 1) {
+        const option = options[index]!;
         let button = buttonsByValue.get(option.value);
         if (!button) {
           button = documentRef.createElement("button");
           button.className = "filter-chip";
           button.type = "button";
+          button.dataset[dataAttribute] = option.value;
           button.addEventListener("click", () => {
             onSelect(option.value);
           });
@@ -82,12 +85,25 @@ function createButtonGroupRenderer(input: {
         }
 
         const pressed = activeValueSet.has(option.value);
-        button.dataset[dataAttribute] = option.value;
-        button.textContent = `${option.value} (${option.count})`;
-        button.setAttribute("aria-pressed", pressed ? "true" : "false");
+        const nextLabel = `${option.value} (${option.count})`;
+        if (button.textContent !== nextLabel) {
+          button.textContent = nextLabel;
+        }
+        const nextPressed = pressed ? "true" : "false";
+        if (button.getAttribute("aria-pressed") !== nextPressed) {
+          button.setAttribute("aria-pressed", nextPressed);
+        }
         button.classList.toggle("is-active", pressed);
-        container.appendChild(button);
+        if (pendingNew) {
+          pendingNew.appendChild(button);
+        } else if (container.children[index] !== button) {
+          container.insertBefore(button, container.children[index] ?? null);
+        }
         renderedValues.add(option.value);
+      }
+
+      if (pendingNew) {
+        container.appendChild(pendingNew);
       }
 
       for (const [value, button] of buttonsByValue.entries()) {

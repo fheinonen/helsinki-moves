@@ -78,7 +78,7 @@ function collectTransferOptions(input: {
   const distanceByStopId = new Map(input.nodes.map((node) => [node.stop.gtfsId, node.distance]));
   const fallbackDistance = input.nodes[0]?.distance ?? 0;
   const seen = new Set<string>();
-  const options: TransferOption[] = [];
+  const timed: Array<{ ms: number; option: TransferOption }> = [];
 
   for (const stopId of input.stopIds) {
     for (const departure of input.departuresByStopId.get(stopId) ?? []) {
@@ -93,13 +93,12 @@ function collectTransferOptions(input: {
         continue;
       }
       seen.add(option.tripId);
-      options.push(option);
+      timed.push({ ms: Date.parse(option.departureIso), option });
     }
   }
 
-  return options
-    .sort((left, right) => Date.parse(left.departureIso) - Date.parse(right.departureIso))
-    .slice(0, MAX_TRANSFER_OPTIONS);
+  timed.sort((left, right) => left.ms - right.ms);
+  return timed.slice(0, MAX_TRANSFER_OPTIONS).map((entry) => entry.option);
 }
 
 export function registerTransfersRoute(app: Hono, options: TransfersRouteOptions): void {

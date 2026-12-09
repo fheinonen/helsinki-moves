@@ -48,10 +48,6 @@ function buildEmptyResponse(mode: Mode, availableModes?: Mode[]): DeparturesSucc
   return response;
 }
 
-function compareDeparturesByTime(left: Departure, right: Departure): number {
-  return new Date(left.departureIso).getTime() - new Date(right.departureIso).getTime();
-}
-
 function isSelectableNearbyNode(node: NearbyStopNode): boolean {
   return Boolean(node.stop.gtfsId && node.stop.name.trim());
 }
@@ -80,7 +76,16 @@ function mergeDeparturesForStopIds(
   departuresByStopId: Map<string, Departure[]>,
   stopIds: string[]
 ): Departure[] {
-  return stopIds.flatMap((stopId) => departuresByStopId.get(stopId) || []).sort(compareDeparturesByTime);
+  const timed: Array<{ departure: Departure; ms: number }> = [];
+  for (const stopId of stopIds) {
+    const list = departuresByStopId.get(stopId);
+    if (!list) continue;
+    for (const departure of list) {
+      timed.push({ departure, ms: Date.parse(departure.departureIso) });
+    }
+  }
+  timed.sort((left, right) => left.ms - right.ms);
+  return timed.map((entry) => entry.departure);
 }
 
 function selectStop(stops: Stop[], requestedStopId: string | null): Stop | null {

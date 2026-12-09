@@ -10,7 +10,10 @@ import {
   type HistoryLike,
   type LocationLike,
 } from "@client/lib/persistence/query-state";
-import { renderAppShell } from "@client/app/app-shell";
+import {
+  renderAppShellCore,
+  type ShellFeatureAdapters,
+} from "@client/app/app-shell-core";
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -20,11 +23,17 @@ interface StorageLike {
 interface BootstrapOptions {
   controller: AppController;
   documentRef: Document;
+  features?: ShellFeatureAdapters;
   historyRef?: HistoryLike;
   locationRef?: LocationLike;
   root: HTMLElement;
   storage?: StorageLike;
 }
+
+const DEFAULT_LAZY_FEATURES: ShellFeatureAdapters = {
+  loadMapFeature: () => import("@client/app/shell-map-feature"),
+  loadRideFeature: () => import("@client/features/ride/ride-view"),
+};
 
 function resolveTheme(storage?: StorageLike): ThemeMode {
   const savedTheme = storage?.getItem("theme");
@@ -32,7 +41,15 @@ function resolveTheme(storage?: StorageLike): ThemeMode {
 }
 
 export function bootstrapApp(options: BootstrapOptions): AppStore {
-  const { controller, documentRef, historyRef, locationRef, root, storage } = options;
+  const {
+    controller,
+    documentRef,
+    features = DEFAULT_LAZY_FEATURES,
+    historyRef,
+    locationRef,
+    root,
+    storage,
+  } = options;
   const store = controller.store;
   const theme = resolveTheme(storage);
   documentRef.documentElement.setAttribute("data-theme", theme);
@@ -46,9 +63,10 @@ export function bootstrapApp(options: BootstrapOptions): AppStore {
     store.restoreRideSelection(readRideFromSearch(search));
     store.setActiveView(readViewFromSearch(search));
   }
-  renderAppShell({
+  renderAppShellCore({
     controller,
     documentRef,
+    features,
     root,
   });
   if (historyRef && locationRef) {

@@ -156,9 +156,9 @@ function countStrongTokenMatches(queryTokens: string[], labelTokens: string[]): 
 
 function scoreCandidate(
   queryMatch: ReturnType<typeof normalizeForMatch>,
+  labelMatch: ReturnType<typeof normalizeForMatch>,
   candidate: ResolvedGeocodeCandidate
 ): number {
-  const labelMatch = normalizeForMatch(candidate.label || "", MAX_MATCH_TEXT_LENGTH);
   let score = 0;
 
   if (queryMatch.compact && labelMatch.compact) {
@@ -192,13 +192,13 @@ export function rankCandidatesForQuery(
     .map((candidate) => {
       const labelMatch = normalizeForMatch(candidate.label || "", MAX_MATCH_TEXT_LENGTH);
       const strongMatches = countStrongTokenMatches(originalQueryMatch.tokens, labelMatch.tokens);
-      let score = scoreCandidate(originalQueryMatch, candidate);
+      let score = scoreCandidate(originalQueryMatch, labelMatch, candidate);
 
       const variantQuery = String(candidate.queryVariant || "").trim();
       if (variantQuery) {
         const variantQueryMatch = normalizeForMatch(variantQuery, MAX_QUERY_LENGTH);
         if (variantQueryMatch.text && variantQueryMatch.text !== originalQueryMatch.text) {
-          score = Math.max(score, scoreCandidate(variantQueryMatch, candidate) + 4);
+          score = Math.max(score, scoreCandidate(variantQueryMatch, labelMatch, candidate) + 4);
         }
       }
 

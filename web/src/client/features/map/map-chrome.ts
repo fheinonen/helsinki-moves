@@ -79,6 +79,7 @@ export function mountMapStreets(input: MountMapStreetsInput): void {
   canvas.style.aspectRatio = String(aspect);
   canvas.style.setProperty("--map-aspect", String(aspect));
 
+  const fragment = documentRef.createDocumentFragment();
   for (const tile of streetTilesForFrame(extent)) {
     const image = documentRef.createElement("img");
     image.alt = "";
@@ -92,7 +93,7 @@ export function mountMapStreets(input: MountMapStreetsInput): void {
     image.style.top = tile.top;
     image.style.width = tile.width;
     watchTileLoad(image);
-    canvas.insertBefore(image, stopMarker);
+    fragment.appendChild(image);
   }
 
   const svg = documentRef.createElementNS(SVG_NS, "svg");
@@ -120,7 +121,8 @@ export function mountMapStreets(input: MountMapStreetsInput): void {
   }
 
   svg.append(edge, line);
-  canvas.insertBefore(svg, stopMarker);
+  fragment.appendChild(svg);
+  canvas.insertBefore(fragment, stopMarker);
 }
 
 export function buildMapHeader(input: MapHeaderInput): HTMLDivElement {

@@ -152,11 +152,34 @@ export function attachInteractiveMap(input: AttachInteractiveMapInput): Interact
     glass.classList.toggle("is-dragging", active);
   }
 
+  let cachedRect: DOMRect | null = null;
+
+  function activeRect(): DOMRect {
+    return cachedRect ?? glass.getBoundingClientRect();
+  }
+
+  function activeViewport(): MapViewport {
+    const rect = activeRect();
+    return {
+      height: rect.height > 0 ? rect.height : 280,
+      width: rect.width > 0 ? rect.width : 360,
+    };
+  }
+
+  function activeLocalPoint(clientX: number, clientY: number): MapPoint {
+    const rect = activeRect();
+    return {
+      x: clientX - rect.left,
+      y: clientY - rect.top,
+    };
+  }
+
   function onPointerDown(event: PointerEvent): void {
     if (event.button !== 0 || isInteractiveChild(event.target)) {
       return;
     }
-    pointers.set(event.pointerId, localPoint(glass, event.clientX, event.clientY));
+    cachedRect = glass.getBoundingClientRect();
+    pointers.set(event.pointerId, activeLocalPoint(event.clientX, event.clientY));
     glass.setPointerCapture?.(event.pointerId);
     setDragging(true);
   }
@@ -170,7 +193,7 @@ export function attachInteractiveMap(input: AttachInteractiveMapInput): Interact
     }
     const before = pairMetrics(previous, other);
     const after = pairMetrics(nextPoint, other);
-    const viewport = viewportOf(glass);
+    const viewport = activeViewport();
     let nextCamera = panMapCamera(
       camera,
       after.center.x - before.center.x,
@@ -188,13 +211,13 @@ export function attachInteractiveMap(input: AttachInteractiveMapInput): Interact
     if (!previous) {
       return;
     }
-    const nextPoint = localPoint(glass, event.clientX, event.clientY);
+    const nextPoint = activeLocalPoint(event.clientX, event.clientY);
     if (pointers.size >= 2) {
       applyPinch(event.pointerId, nextPoint);
       pointers.set(event.pointerId, nextPoint);
       return;
     }
-    setCamera(panMapCamera(camera, nextPoint.x - previous.x, nextPoint.y - previous.y, viewportOf(glass)));
+    setCamera(panMapCamera(camera, nextPoint.x - previous.x, nextPoint.y - previous.y, activeViewport()));
     pointers.set(event.pointerId, nextPoint);
   }
 
@@ -203,6 +226,7 @@ export function attachInteractiveMap(input: AttachInteractiveMapInput): Interact
       return;
     }
     if (pointers.size === 0) {
+      cachedRect = null;
       setDragging(false);
     }
   }

@@ -1,3 +1,4 @@
+import "@client/styles/ride.css";
 import { scrollMapIntoView } from "@client/features/map/map-chrome";
 import { createRideMapView, type RideMapView } from "@client/features/ride/ride-map-view";
 import {

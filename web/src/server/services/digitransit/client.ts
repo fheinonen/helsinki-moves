@@ -40,127 +40,25 @@ function pruneNearbyStopsCache(cache: Map<string, NearbyStopsCacheEntry>, curren
   }
 }
 
-const stopPointQuery = `
-  query StopPoint($id: String!) {
-    stop(id: $id) {
-      lat
-      lon
-    }
-  }
-`;
+const stopPointQuery = "query StopPoint($id:String!){stop(id:$id){lat lon}}";
 
-const vehicleFixQuery = `
-  query VehicleFix($tripId: String!) {
-    trip(id: $tripId) {
-      pattern {
-        vehiclePositions {
-          lat
-          lon
-          trip {
-            gtfsId
-          }
-        }
-      }
-    }
-  }
-`;
+const vehicleFixQuery =
+  "query VehicleFix($tripId:String!){trip(id:$tripId){pattern{vehiclePositions{lat lon trip{gtfsId}}}}}";
 
-const tripShapeQuery = `
-  query TripShape($tripId: String!) {
-    trip(id: $tripId) {
-      pattern {
-        geometry {
-          lat
-          lon
-        }
-      }
-    }
-  }
-`;
+const tripShapeQuery =
+  "query TripShape($tripId:String!){trip(id:$tripId){pattern{geometry{lat lon}}}}";
 
-const tripRideStopTimeFields = `
-  serviceDay
-  scheduledArrival
-  realtimeArrival
-  realtime
-  stop {
-    gtfsId
-    name
-    code
-    platformCode
-    lat
-    lon
-  }
-`;
+const tripRideStopTimeFields =
+  "serviceDay scheduledArrival realtimeArrival realtime stop{gtfsId name code platformCode lat lon}";
 
-const tripRideQuery = `
-  query TripRide($tripId: String!, $serviceDate: String!, $previousServiceDate: String!) {
-    trip(id: $tripId) {
-      gtfsId
-      tripHeadsign
-      route {
-        mode
-        shortName
-      }
-      pattern {
-        geometry {
-          lat
-          lon
-        }
-      }
-      todayStoptimes: stoptimesForDate(serviceDate: $serviceDate) {
-        ${tripRideStopTimeFields}
-      }
-      yesterdayStoptimes: stoptimesForDate(serviceDate: $previousServiceDate) {
-        ${tripRideStopTimeFields}
-      }
-      stoptimes {
-        ${tripRideStopTimeFields}
-      }
-    }
-  }
-`;
+const tripRideQuery =
+  `query TripRide($tripId:String!,$serviceDate:String!,$previousServiceDate:String!){trip(id:$tripId){gtfsId tripHeadsign route{mode shortName}pattern{geometry{lat lon}}todayStoptimes:stoptimesForDate(serviceDate:$serviceDate){${tripRideStopTimeFields}}yesterdayStoptimes:stoptimesForDate(serviceDate:$previousServiceDate){${tripRideStopTimeFields}}stoptimes{${tripRideStopTimeFields}}}}`;
 
-const walkPlanQuery = `
-  query WalkPlan($fromLat: Float!, $fromLon: Float!, $toLat: Float!, $toLon: Float!) {
-    plan(
-      from: { lat: $fromLat, lon: $fromLon }
-      to: { lat: $toLat, lon: $toLon }
-      numItineraries: 1
-      transportModes: [{ mode: WALK }]
-    ) {
-      itineraries {
-        duration
-        legs {
-          mode
-          legGeometry {
-            points
-          }
-        }
-      }
-    }
-  }
-`;
+const walkPlanQuery =
+  "query WalkPlan($fromLat:Float!,$fromLon:Float!,$toLat:Float!,$toLon:Float!){plan(from:{lat:$fromLat,lon:$fromLon},to:{lat:$toLat,lon:$toLon},numItineraries:1,transportModes:[{mode:WALK}]){itineraries{duration legs{mode legGeometry{points}}}}}";
 
-const nearbyStopsQuery = `
-  query NearbyStops($lat: Float!, $lon: Float!, $radius: Int!) {
-    stopsByRadius(lat: $lat, lon: $lon, radius: $radius) {
-      edges {
-        node {
-          distance
-          stop {
-            gtfsId
-            name
-            code
-            lat
-            lon
-            vehicleMode
-          }
-        }
-      }
-    }
-  }
-`;
+const nearbyStopsQuery =
+  "query NearbyStops($lat:Float!,$lon:Float!,$radius:Int!){stopsByRadius(lat:$lat,lon:$lon,radius:$radius){edges{node{distance stop{gtfsId name code lat lon vehicleMode}}}}}";
 
 function buildMultiStopDeparturesQuery(stopIds: string[], fetchWindow: DepartureFetchWindow): {
   aliases: string[];
@@ -172,7 +70,7 @@ function buildMultiStopDeparturesQuery(stopIds: string[], fetchWindow: Departure
     throw new Error("buildMultiStopDeparturesQuery requires at least one stop id");
   }
 
-  const variableDefinitions = ["$startTime: Long!", "$timeRange: Int!", "$departures: Int!"];
+  const variableDefinitions = ["$startTime:Long!", "$timeRange:Int!", "$departures:Int!"];
   const stopFields: string[] = [];
   const aliases: string[] = [];
   const horizonSeconds = fetchWindow.timeRangeSeconds;
@@ -186,42 +84,16 @@ function buildMultiStopDeparturesQuery(stopIds: string[], fetchWindow: Departure
     const alias = `s${index}`;
     const variableName = `id${index}`;
     aliases.push(alias);
-    variableDefinitions.push(`$${variableName}: String!`);
+    variableDefinitions.push(`$${variableName}:String!`);
     variables[variableName] = stopId;
-    stopFields.push(`
-      ${alias}: stop(id: $${variableName}) {
-        platformCode
-        stoptimesWithoutPatterns(startTime: $startTime, timeRange: $timeRange, numberOfDepartures: $departures) {
-          serviceDay
-          scheduledDeparture
-          realtimeDeparture
-          pickupType
-          headsign
-          stop {
-            code
-            gtfsId
-            name
-            platformCode
-          }
-          trip {
-            gtfsId
-            route {
-              mode
-              shortName
-            }
-          }
-        }
-      }
-    `);
+    stopFields.push(
+      `${alias}:stop(id:$${variableName}){platformCode stoptimesWithoutPatterns(startTime:$startTime,timeRange:$timeRange,numberOfDepartures:$departures){serviceDay scheduledDeparture realtimeDeparture pickupType headsign stop{code gtfsId name platformCode}trip{gtfsId route{mode shortName}}}}`
+    );
   });
 
   return {
     aliases,
-    query: `
-      query MultiStopDepartures(${variableDefinitions.join(", ")}) {
-        ${stopFields.join("\n")}
-      }
-    `,
+    query: `query MultiStopDepartures(${variableDefinitions.join(",")}){${stopFields.join(" ")}}`,
     variables,
   };
 }
@@ -315,28 +187,29 @@ function parseDeparture(
 }
 
 function dedupeDepartures(departures: Departure[]): Departure[] {
-  return departures.filter((departure, index, items) => {
-    return (
-      items.findIndex((candidate) => {
-        return (
-          candidate.line === departure.line &&
-          candidate.destination === departure.destination &&
-          candidate.departureIso === departure.departureIso &&
-          candidate.track === departure.track &&
-          candidate.stopId === departure.stopId
-        );
-      }) === index
-    );
-  });
+  const seen = new Set<string>();
+  const unique: Departure[] = [];
+  for (const departure of departures) {
+    const key = `${departure.line}\0${departure.destination}\0${departure.departureIso}\0${departure.track ?? "\x01"}\0${departure.stopId ?? "\x01"}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    unique.push(departure);
+  }
+  return unique;
 }
 
 function keepUpcomingDepartures(departures: Departure[], now: number = Date.now()): Departure[] {
-  return departures
-    .filter((departure) => new Date(departure.departureIso).getTime() > now)
-    .sort(
-      (left, right) =>
-        new Date(left.departureIso).getTime() - new Date(right.departureIso).getTime()
-    );
+  const timed: Array<{ departure: Departure; ms: number }> = [];
+  for (const departure of departures) {
+    const ms = Date.parse(departure.departureIso);
+    if (ms > now) {
+      timed.push({ departure, ms });
+    }
+  }
+  timed.sort((left, right) => left.ms - right.ms);
+  return timed.map((entry) => entry.departure);
 }
 
 function buildNearbyStopsCacheKey(input: { lat: number; lon: number; radius: number }): string {
@@ -488,31 +361,34 @@ interface HelsinkiDateParts {
   year: number;
 }
 
+const HELSINKI_PARTS_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit",
+  hour: "2-digit",
+  hourCycle: "h23",
+  minute: "2-digit",
+  month: "2-digit",
+  second: "2-digit",
+  timeZone: "Europe/Helsinki",
+  year: "numeric",
+});
+
 function readHelsinkiDateParts(timestampMs: number): HelsinkiDateParts {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
-    minute: "2-digit",
-    month: "2-digit",
-    second: "2-digit",
-    timeZone: "Europe/Helsinki",
-    year: "numeric",
-  }).formatToParts(new Date(timestampMs));
-  const map: Record<string, number> = {};
+  const parts = HELSINKI_PARTS_FORMATTER.formatToParts(new Date(timestampMs));
+  let day = 1;
+  let hour = 0;
+  let minute = 0;
+  let month = 1;
+  let second = 0;
+  let year = 1970;
   for (const part of parts) {
-    if (part.type !== "literal") {
-      map[part.type] = Number(part.value);
-    }
+    if (part.type === "day") day = Number(part.value);
+    else if (part.type === "hour") hour = Number(part.value);
+    else if (part.type === "minute") minute = Number(part.value);
+    else if (part.type === "month") month = Number(part.value);
+    else if (part.type === "second") second = Number(part.value);
+    else if (part.type === "year") year = Number(part.value);
   }
-  return {
-    day: map.day ?? 1,
-    hour: map.hour ?? 0,
-    minute: map.minute ?? 0,
-    month: map.month ?? 1,
-    second: map.second ?? 0,
-    year: map.year ?? 1970,
-  };
+  return { day, hour, minute, month, second, year };
 }
 
 function formatHelsinkiServiceDate(timestampMs: number): string {

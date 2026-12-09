@@ -1,6 +1,6 @@
 import type { FilterState } from "@shared/domain/filter";
 import { parseMode, type Mode } from "@shared/domain/mode";
-import { parseAppView, type AppView } from "@shared/domain/ride";
+import { parseAppView, type AppView } from "@shared/domain/app-view";
 
 export interface QuerySyncState {
   activeMode: Mode;

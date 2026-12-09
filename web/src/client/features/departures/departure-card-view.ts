@@ -6,6 +6,7 @@ interface RenderDepartureCardOptions {
   destinationColor?: string;
   documentRef: Document;
   mode: Mode;
+  nowMs?: number;
 }
 
 interface RelativeDeparture {
@@ -23,12 +24,12 @@ interface DepartureCardModel {
 const NOW_THRESHOLD_MINUTES = 2;
 const SOON_THRESHOLD_MINUTES = 8;
 
-function getMinutesUntil(departureIso: string): number {
-  return Math.max(0, Math.floor((new Date(departureIso).getTime() - Date.now()) / 60_000));
+function getMinutesUntil(departureIso: string, nowMs: number): number {
+  return Math.max(0, Math.floor((Date.parse(departureIso) - nowMs) / 60_000));
 }
 
-function formatRelativeDepartureTime(departureIso: string): RelativeDeparture {
-  const differenceInMinutes = getMinutesUntil(departureIso);
+function formatRelativeDepartureTime(departureIso: string, nowMs: number): RelativeDeparture {
+  const differenceInMinutes = getMinutesUntil(departureIso, nowMs);
   const text = differenceInMinutes === 0 ? "Now" : `${differenceInMinutes}m`;
   const urgency =
     differenceInMinutes <= NOW_THRESHOLD_MINUTES
@@ -46,18 +47,18 @@ function resolvePlatformLabel(departure: Departure, mode: Mode): string | null {
   return departure.stopCode || null;
 }
 
-function buildDepartureCardModel(departure: Departure, mode: Mode): DepartureCardModel {
+function buildDepartureCardModel(departure: Departure, mode: Mode, nowMs: number): DepartureCardModel {
   return {
     destination: departure.destination,
     line: departure.line,
     platformLabel: resolvePlatformLabel(departure, mode),
-    relativeDeparture: formatRelativeDepartureTime(departure.departureIso),
+    relativeDeparture: formatRelativeDepartureTime(departure.departureIso, nowMs),
   };
 }
 
 export function renderDepartureCard(options: RenderDepartureCardOptions): HTMLTableRowElement {
-  const { departure, destinationColor, documentRef, mode } = options;
-  const model = buildDepartureCardModel(departure, mode);
+  const { departure, destinationColor, documentRef, mode, nowMs = Date.now() } = options;
+  const model = buildDepartureCardModel(departure, mode, nowMs);
   const item = documentRef.createElement("tr");
   item.className = "departure-card";
   item.dataset.destination = model.destination;

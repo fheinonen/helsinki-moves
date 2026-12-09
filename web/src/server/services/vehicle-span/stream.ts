@@ -51,11 +51,15 @@ export async function* readVehicleSpan(input: VehicleSpanRead): AsyncGenerator<V
   if (!input.isActive()) {
     return;
   }
-  const stop = await readOrNull(input.readStop);
+  const routePromise = readLine(input);
+  const [stop, initialVehicle] = await Promise.all([
+    readOrNull(input.readStop),
+    readOrNull(input.readVehicle),
+  ]);
   if (!stop) {
     return;
   }
-  let opened = await readOrNull(input.readVehicle);
+  let opened = initialVehicle;
   if (!opened) {
     yield { stop, type: "place" };
     opened = await waitForVehicle(input);
@@ -65,7 +69,7 @@ export async function* readVehicleSpan(input: VehicleSpanRead): AsyncGenerator<V
   }
 
   let vehicle = opened;
-  const line = await readLine(input);
+  const line = await routePromise;
   yield { frame: frameVehicleSpan(opened, stop, line), type: "span", vehicle: opened };
 
   while (input.isActive()) {

@@ -94,7 +94,10 @@ function reconcileStopOptions(input: {
   const selectedStopId = getSelectedStopId(state);
   const visibleOptionIds = new Set<string>();
 
-  for (const stop of state.stops) {
+  const pendingNew = menu.childElementCount === 0 ? documentRef.createDocumentFragment() : null;
+
+  for (let index = 0; index < state.stops.length; index += 1) {
+    const stop = state.stops[index]!;
     let button = buttonsById.get(stop.id);
     if (!button) {
       button = documentRef.createElement("button");
@@ -107,11 +110,23 @@ function reconcileStopOptions(input: {
       });
       buttonsById.set(stop.id, button);
     }
-    button.textContent = formatStopLabel(stop);
-    button.classList.toggle("is-selected", stop.id === selectedStopId);
-    button.setAttribute("aria-selected", String(stop.id === selectedStopId));
-    menu.appendChild(button);
+    const label = formatStopLabel(stop);
+    if (button.textContent !== label) {
+      button.textContent = label;
+    }
+    const isSelected = stop.id === selectedStopId;
+    button.classList.toggle("is-selected", isSelected);
+    button.setAttribute("aria-selected", String(isSelected));
+    if (pendingNew) {
+      pendingNew.appendChild(button);
+    } else if (menu.children[index] !== button) {
+      menu.insertBefore(button, menu.children[index] ?? null);
+    }
     visibleOptionIds.add(stop.id);
+  }
+
+  if (pendingNew) {
+    menu.appendChild(pendingNew);
   }
 
   for (const [stopId, button] of buttonsById.entries()) {

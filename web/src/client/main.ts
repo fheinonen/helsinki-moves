@@ -1,18 +1,19 @@
 import "@client/styles/main.css";
 import { createAppStore } from "@client/app/app-store";
 import { createAppController } from "@client/app/app-controller";
-import { createBrowserVoiceRecorder } from "@client/features/voice/browser-voice-recorder";
 import { detectVoiceCapability } from "@client/features/voice/voice-capability";
-import { createBrowserVoiceTypedFallbackPrompt } from "@client/features/voice/voice-typed-fallback";
+import type { VoiceRecorder } from "@client/features/voice/browser-voice-recorder";
+import type { GeocodeClient } from "@client/services/geocode-client";
+import type { SpeechTranscribeClient } from "@client/services/speech-transcribe-client";
 import { bootstrapApp } from "@client/app/bootstrap";
 import { installClientErrorReporter } from "@client/services/client-error-reporter";
 import { createBrowserDeparturesClient } from "@client/services/departures-client";
-import { createBrowserGeocodeClient } from "@client/services/geocode-client";
 import { createBrowserLocationService } from "@client/services/location-service";
-import { createBrowserSpeechTranscribeClient } from "@client/services/speech-transcribe-client";
+
+const boundFetch = window.fetch.bind(window);
 
 installClientErrorReporter({
-  fetchImpl: window.fetch.bind(window),
+  fetchImpl: boundFetch,
   sendBeacon:
     typeof navigator.sendBeacon === "function"
       ? navigator.sendBeacon.bind(navigator)
@@ -26,37 +27,86 @@ if (!root) {
   throw new Error('Could not find app root element "#app"');
 }
 
+let voiceFeaturePromise: Promise<typeof import("@client/app/shell-voice-feature")> | null = null;
+let loadedVoiceFeature: typeof import("@client/app/shell-voice-feature") | null = null;
+
+function loadVoiceFeature(): Promise<typeof import("@client/app/shell-voice-feature")> {
+  if (!voiceFeaturePromise) {
+    voiceFeaturePromise = import("@client/app/shell-voice-feature").then((mod) => {
+      loadedVoiceFeature = mod;
+      return mod;
+    });
+  }
+  return voiceFeaturePromise;
+}
+
+function createLazyGeocodeClient(): GeocodeClient {
+  let inner: GeocodeClient | null = null;
+  return {
+    async resolve(input) {
+      if (!inner) {
+        const mod = await loadVoiceFeature();
+        inner = mod.createBrowserGeocodeClient({ fetchImpl: boundFetch });
+      }
+      return inner.resolve(input);
+    },
+  };
+}
+
+function createLazySpeechTranscribeClient(): SpeechTranscribeClient {
+  let inner: SpeechTranscribeClient | null = null;
+  return {
+    async transcribe(recording) {
+      if (!inner) {
+        const mod = await loadVoiceFeature();
+        inner = mod.createBrowserSpeechTranscribeClient({ fetchImpl: boundFetch });
+      }
+      return inner.transcribe(recording);
+    },
+  };
+}
+
+function createLazyVoiceRecorder(): VoiceRecorder {
+  let inner: VoiceRecorder | null = null;
+  return {
+    async capture() {
+      if (!inner) {
+        const mod = await loadVoiceFeature();
+        inner = mod.createBrowserVoiceRecorder({
+          MediaRecorderCtor: window.MediaRecorder,
+          mediaDevices: navigator.mediaDevices,
+        });
+      }
+      return inner.capture();
+    },
+  };
+}
+
 const store = createAppStore();
 const voiceCapability = detectVoiceCapability({
   mediaDevices: navigator.mediaDevices,
   MediaRecorderCtor: window.MediaRecorder,
 });
+const promptImpl = typeof window.prompt === "function" ? window.prompt.bind(window) : null;
 const controller = createAppController({
   departuresClient: createBrowserDeparturesClient({
-    fetchImpl: window.fetch.bind(window),
+    fetchImpl: boundFetch,
   }),
-  geocodeClient: createBrowserGeocodeClient({
-    fetchImpl: window.fetch.bind(window),
-  }),
+  geocodeClient: createLazyGeocodeClient(),
   locationService: createBrowserLocationService({
     geolocation: navigator.geolocation,
   }),
-  speechTranscribeClient: voiceCapability.available
-    ? createBrowserSpeechTranscribeClient({
-        fetchImpl: window.fetch.bind(window),
-      })
-    : null,
+  speechTranscribeClient: voiceCapability.available ? createLazySpeechTranscribeClient() : null,
   store,
   voiceAvailability: voiceCapability.available ? "available" : "unavailable",
-  voiceRecorder: voiceCapability.available
-    ? createBrowserVoiceRecorder({
-        MediaRecorderCtor: window.MediaRecorder,
-        mediaDevices: navigator.mediaDevices,
-      })
-    : null,
-  voiceTypedFallbackPrompt: createBrowserVoiceTypedFallbackPrompt({
-    promptImpl: typeof window.prompt === "function" ? window.prompt.bind(window) : null,
-  }),
+  voiceRecorder: voiceCapability.available ? createLazyVoiceRecorder() : null,
+  voiceTypedFallbackPrompt: {
+    request(error) {
+      return loadedVoiceFeature
+        ? loadedVoiceFeature.createBrowserVoiceTypedFallbackPrompt({ promptImpl }).request(error)
+        : null;
+    },
+  },
 });
 
 bootstrapApp({

@@ -44,14 +44,15 @@ export function registerRideRoute(app: Hono, options: RideRouteOptions): void {
     }
     const { tripId } = validation.value;
 
-    const ride = await readRide(tripId);
+    const [ride, graphVehicle] = await Promise.all([
+      readRide(tripId),
+      readGraphVehicle(digitransitService.getVehicleFix, tripId),
+    ]);
     if (!ride) {
       return context.json({ error: "Trip not found." }, 404);
     }
 
-    const vehicle =
-      (await readGraphVehicle(digitransitService.getVehicleFix, tripId)) ??
-      (await readLive(tripId));
+    const vehicle = graphVehicle ?? (await readLive(tripId));
     const snapshot: RideSnapshot = { ...ride, vehicle };
     context.header("Cache-Control", "no-store");
     return context.json(snapshot, 200);

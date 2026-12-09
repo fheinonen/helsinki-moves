@@ -2,7 +2,7 @@ import type { DeparturesSuccessResponse, LaterDeparturesResponse } from "@shared
 import {
   parseDeparturesSuccessResponse,
   parseLaterDeparturesResponse,
-} from "@shared/contracts/response-parsers";
+} from "@shared/contracts/departures-response-parser";
 import type { Coordinates } from "@shared/domain/coordinates";
 import type { Mode } from "@shared/domain/mode";
 import { formatBoardCursor, type BoardCursor } from "@shared/domain/board-rank";

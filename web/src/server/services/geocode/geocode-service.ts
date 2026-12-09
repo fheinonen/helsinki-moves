@@ -29,31 +29,25 @@ async function collectGeocodeCandidates(input: {
   lang: string | null;
   textVariants: string[];
 }): Promise<RawGeocodeCandidate[]> {
-  const allCandidates: RawGeocodeCandidate[] = [];
-
-  for (let variantIndex = 0; variantIndex < input.textVariants.length; variantIndex += 1) {
-    const queryVariant = input.textVariants[variantIndex];
-    if (queryVariant === undefined) {
-      continue;
-    }
-    const candidates = await geocode({
-      biasLat: input.biasLat,
-      biasLon: input.biasLon,
-      fetchImpl: input.fetchImpl,
-      getApiKey: input.getApiKey,
-      lang: input.lang,
-      query: queryVariant,
-    });
-    for (const candidate of candidates) {
-      allCandidates.push({
+  const variantResults = await Promise.all(
+    input.textVariants.map(async (queryVariant, variantIndex) => {
+      const candidates = await geocode({
+        biasLat: input.biasLat,
+        biasLon: input.biasLon,
+        fetchImpl: input.fetchImpl,
+        getApiKey: input.getApiKey,
+        lang: input.lang,
+        query: queryVariant,
+      });
+      return candidates.map((candidate) => ({
         ...candidate,
         queryVariant,
         variantIndex,
-      });
-    }
-  }
+      }));
+    })
+  );
 
-  return allCandidates;
+  return variantResults.flat();
 }
 
 export function createGeocodeService(

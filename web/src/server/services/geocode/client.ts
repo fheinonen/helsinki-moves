@@ -127,25 +127,28 @@ export async function filterHslValidCandidates(
   candidates: RawGeocodeCandidate[],
   digitransitService: DigitransitService
 ): Promise<RawGeocodeCandidate[]> {
-  const stopValidationCache = new Map<string, boolean>();
-  const valid: RawGeocodeCandidate[] = [];
+  const uniqueCoords = new Map<string, { lat: number; lon: number }>();
+  const candidateKeys: string[] = [];
 
   for (const candidate of candidates) {
     const cacheKey = `${candidate.latitude.toFixed(6)},${candidate.longitude.toFixed(6)}`;
-    let isValid = stopValidationCache.get(cacheKey);
-    if (isValid == null) {
-      const stops = await digitransitService.getNearbyStops({
-        lat: candidate.latitude,
-        lon: candidate.longitude,
-        radius: HSL_STOP_VALIDATION_RADIUS_METERS,
-      });
-      isValid = stops.length > 0;
-      stopValidationCache.set(cacheKey, isValid);
-    }
-    if (isValid) {
-      valid.push(candidate);
+    candidateKeys.push(cacheKey);
+    if (!uniqueCoords.has(cacheKey)) {
+      uniqueCoords.set(cacheKey, { lat: candidate.latitude, lon: candidate.longitude });
     }
   }
 
-  return valid;
+  const stopValidationCache = new Map<string, boolean>();
+  await Promise.all(
+    [...uniqueCoords.entries()].map(async ([cacheKey, coords]) => {
+      const stops = await digitransitService.getNearbyStops({
+        lat: coords.lat,
+        lon: coords.lon,
+        radius: HSL_STOP_VALIDATION_RADIUS_METERS,
+      });
+      stopValidationCache.set(cacheKey, stops.length > 0);
+    })
+  );
+
+  return candidates.filter((_, index) => stopValidationCache.get(candidateKeys[index]!) === true);
 }

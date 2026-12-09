@@ -4,16 +4,20 @@ import type { Stop } from "../../../shared/domain/stop.js";
 import type { NearbyStopNode } from "./types.js";
 
 const FINNISH_LOCALE = "fi-FI";
+const FINNISH_COLLATOR = new Intl.Collator(FINNISH_LOCALE);
+const DEFAULT_COLLATOR = new Intl.Collator();
 const NON_ALPHANUMERIC_PATTERN = /[^\p{L}\p{N}]+/gu;
 
 function normalizeDisplayValue(value: string): string {
   return value.trim().replace(/\s+/g, " ").normalize("NFC");
 }
 
+function toComparableFromDisplay(displayValue: string): string {
+  return displayValue.toLocaleLowerCase(FINNISH_LOCALE).replace(NON_ALPHANUMERIC_PATTERN, "");
+}
+
 function normalizeComparableValue(value: string): string {
-  return normalizeDisplayValue(value)
-    .toLocaleLowerCase(FINNISH_LOCALE)
-    .replace(NON_ALPHANUMERIC_PATTERN, "");
+  return toComparableFromDisplay(normalizeDisplayValue(value));
 }
 
 function normalizeFilterSet(values: string[]): Set<string> {
@@ -87,9 +91,13 @@ function updateStopGroup(group: StopGroup, node: NearbyStopNode): void {
 }
 
 function countByValue(values: string[]): FilterOption[] {
-  const counts = new Map<string, { count: number; value: string }>();
-  for (const value of values) {
-    const normalizedValue = normalizeComparableValue(value);
+  const counts = new Map<string, FilterOption>();
+  for (const raw of values) {
+    const displayValue = normalizeDisplayValue(raw);
+    if (!displayValue) {
+      continue;
+    }
+    const normalizedValue = toComparableFromDisplay(displayValue);
     if (!normalizedValue) {
       continue;
     }
@@ -100,23 +108,27 @@ function countByValue(values: string[]): FilterOption[] {
     }
     counts.set(normalizedValue, {
       count: 1,
-      value: normalizeDisplayValue(value),
+      value: displayValue,
     });
   }
 
-  return [...counts.values()]
-    .sort((left, right) => right.count - left.count || left.value.localeCompare(right.value))
-    .map(({ count, value }) => ({ count, value }));
+  return [...counts.values()].sort(
+    (left, right) => right.count - left.count || DEFAULT_COLLATOR.compare(left.value, right.value)
+  );
 }
 
 export function buildFilterOptions(departures: Departure[]): {
   destinations: FilterOption[];
   lines: FilterOption[];
 } {
-  const lines = departures.map((departure) => departure.line.trim()).filter(Boolean);
-  const destinations = departures
-    .map((departure) => departure.destination.trim())
-    .filter(Boolean);
+  const lines: string[] = [];
+  const destinations: string[] = [];
+  for (const departure of departures) {
+    const line = departure.line.trim();
+    if (line) lines.push(line);
+    const destination = departure.destination.trim();
+    if (destination) destinations.push(destination);
+  }
 
   return {
     destinations: countByValue(destinations),
@@ -131,7 +143,7 @@ function toSelectableStop(group: StopGroup): Stop {
     id: group.id,
     memberStopIds: [...group.memberStopIds],
     name: group.name,
-    stopCodes: [...group.stopCodes].sort((left, right) => left.localeCompare(right, FINNISH_LOCALE)),
+    stopCodes: [...group.stopCodes].sort((left, right) => FINNISH_COLLATOR.compare(left, right)),
   };
   if (group.lat == null || group.lon == null) {
     return stop;
@@ -176,8 +188,14 @@ export function filterDeparturesBySelections(
     lines: string[];
   }
 ): Departure[] {
+  if (input.destinations.length === 0 && input.lines.length === 0) {
+    return departures.slice();
+  }
   const destinationFilterSet = normalizeFilterSet(input.destinations);
   const lineFilterSet = normalizeFilterSet(input.lines);
+  if (destinationFilterSet.size === 0 && lineFilterSet.size === 0) {
+    return departures.slice();
+  }
 
   return departures.filter(
     (departure) =>

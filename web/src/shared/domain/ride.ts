@@ -1,7 +1,7 @@
 import type { Mode } from "./mode.js";
 import { frameVehicleSpan, type GeoPoint, type VehicleSpanFrame } from "./vehicle-span.js";
+export { parseAppView, type AppView } from "./app-view.js";
 
-export type AppView = "wait" | "ride";
 export type RideTelemetry = "live" | "timetable";
 export type RideStatus = "active" | "arrived";
 export type RideStopState = "past" | "next" | "upcoming" | "beyond-exit";
@@ -65,10 +65,6 @@ export interface ComputeRideProgressOptions {
 }
 
 const PASS_EPSILON = 1e-6;
-
-export function parseAppView(value: unknown): AppView {
-  return String(value ?? "").trim().toLowerCase() === "ride" ? "ride" : "wait";
-}
 
 function segmentLength(from: GeoPoint, to: GeoPoint): number {
   return Math.hypot(to.lat - from.lat, to.lon - from.lon);

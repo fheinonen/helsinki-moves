@@ -44,18 +44,18 @@
     "typecheck": "tsc --noEmit --pretty false -p tsconfig.json && tsc --noEmit --pretty false -p tsconfig.server.json && tsc --noEmit --pretty false -p tsconfig.tests.json"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
-    "@playwright/test": "1.65.2",
+    "@biomejs/biome": "^2.6.11",
+    "@playwright/test": "1.66.1",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
-    "everystate": "^0.4.6",
+    "everystate": "^0.4.13",
     "fast-check": "^4.11.0",
-    "jsdom": "^31.0.1",
-    "knip": "^6.53.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.1",
+    "jsdom": "^31.3.0",
+    "knip": "^6.56.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
     "vitest": "^5.0.5"
   },
   "dependencies": {

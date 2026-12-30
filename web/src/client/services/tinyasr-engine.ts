@@ -6,6 +6,7 @@ import {
 } from "@client/services/tinyasr-assets";
 import {
   getTinyAsrModelUrl,
+  TINYASR_DEFAULT_LANGUAGE,
   TINYASR_MODEL_BASE_URL,
   TINYASR_MODEL_FILES,
   TINYASR_SAMPLE_RATE,
@@ -94,7 +95,6 @@ export function createTinyAsrEngine(options: CreateTinyAsrEngineOptions = {}): T
   let vadBytes: Uint8Array | null = null;
   let initPromise: Promise<TinyAsrRuntime> | null = null;
   let activeStream: ActiveStreamState | null = null;
-  let lastLanguage: TinyAsrLanguage = "fi";
   const modelLoads = new Map<TinyAsrLanguage, Promise<void>>();
 
   async function fetchModelBytes(fileName: string): Promise<Uint8Array> {
@@ -199,7 +199,7 @@ export function createTinyAsrEngine(options: CreateTinyAsrEngineOptions = {}): T
     async finishStream() {
       const stream = activeStream;
       if (!stream || !runtime) {
-        return { language: lastLanguage, transcript: "" };
+        return { language: TINYASR_DEFAULT_LANGUAGE, transcript: "" };
       }
 
       try {
@@ -214,7 +214,6 @@ export function createTinyAsrEngine(options: CreateTinyAsrEngineOptions = {}): T
         }
 
         const transcript = stream.session.finish();
-        lastLanguage = stream.language;
         return {
           language: stream.language,
           transcript,
@@ -227,12 +226,12 @@ export function createTinyAsrEngine(options: CreateTinyAsrEngineOptions = {}): T
     async pushStream(pcm) {
       const activeRuntime = await ensureInitialized();
       if (!activeStream) {
-        await ensureLanguageModel(activeRuntime, lastLanguage);
+        await ensureLanguageModel(activeRuntime, TINYASR_DEFAULT_LANGUAGE);
         activeStream = {
           chunks: [],
-          language: lastLanguage,
+          language: TINYASR_DEFAULT_LANGUAGE,
           languageChecked: false,
-          session: activeRuntime.createSession(lastLanguage),
+          session: activeRuntime.createSession(TINYASR_DEFAULT_LANGUAGE),
           totalSamples: 0,
         };
       }
@@ -250,7 +249,6 @@ export function createTinyAsrEngine(options: CreateTinyAsrEngineOptions = {}): T
         );
         if (detected !== stream.language) {
           const partial = await switchStreamLanguage(activeRuntime, stream, detected);
-          lastLanguage = detected;
           return { language: detected, partial };
         }
       }
@@ -262,7 +260,7 @@ export function createTinyAsrEngine(options: CreateTinyAsrEngineOptions = {}): T
       };
     },
 
-    async startStream(initialLanguage = lastLanguage) {
+    async startStream(initialLanguage = TINYASR_DEFAULT_LANGUAGE) {
       clearActiveStream();
       const activeRuntime = await ensureInitialized();
       await ensureLanguageModel(activeRuntime, initialLanguage);
@@ -281,7 +279,6 @@ export function createTinyAsrEngine(options: CreateTinyAsrEngineOptions = {}): T
       const language = activeRuntime.detectLanguage(pcm);
       await ensureLanguageModel(activeRuntime, language);
       const transcript = activeRuntime.transcribe(language, pcm);
-      lastLanguage = language;
       return {
         language,
         transcript,

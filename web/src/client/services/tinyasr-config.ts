@@ -10,9 +10,9 @@ export const TINYASR_WASM_URLS = {
 const TINYASR_SUPPORTED_LANGUAGES = ["fi", "en"] as const;
 export type TinyAsrLanguage = (typeof TINYASR_SUPPORTED_LANGUAGES)[number];
 
-const TINYASR_DEFAULT_LANGUAGE: TinyAsrLanguage = "fi";
+export const TINYASR_DEFAULT_LANGUAGE: TinyAsrLanguage = "fi";
 export const TINYASR_LID_CANDIDATES = "fi,en";
-const TINYASR_ENGLISH_MIN_CONFIDENCE = 0.6;
+const TINYASR_ENGLISH_MIN_CONFIDENCE = 0.75;
 
 export const TINYASR_MODEL_FILES = {
   en: "en-ru-uk.tzf.gz",

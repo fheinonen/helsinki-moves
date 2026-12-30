@@ -240,7 +240,7 @@ Feature: TinyASR browser speech engine for Finnish and English
             "en"
           );
           assert.equal(
-            selectTinyAsrLanguage({ detected: true, lang: "en", probability: 0.42 }),
+            selectTinyAsrLanguage({ detected: true, lang: "en", probability: 0.65 }),
             "fi"
           );
           assert.equal(
@@ -763,9 +763,14 @@ Feature: TinyASR browser speech engine for Finnish and English
           assert.equal(finished.language, "en");
           world.transcript = finished.transcript;
 
-          const emptyFinish = await engine.finishStream();
-          assert.equal(emptyFinish.transcript, "");
+          // Subsequent streams must default back to Finnish rather than sticking to English.
+          const nextStartLang = await engine.startStream();
+          assert.equal(nextStartLang, "fi");
           engine.cancelStream();
+
+          const emptyFinish = await engine.finishStream();
+          assert.equal(emptyFinish.language, "fi");
+          assert.equal(emptyFinish.transcript, "");
           engine.dispose();
         },
       },

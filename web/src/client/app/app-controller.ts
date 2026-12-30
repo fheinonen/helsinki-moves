@@ -319,6 +319,9 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
       return;
     }
 
+    if (store.getState().voice.pendingQuery !== null) {
+      store.clearVoiceQuery();
+    }
     store.setStopAnchor(null);
     store.setCoordinates(locationResult.value);
 

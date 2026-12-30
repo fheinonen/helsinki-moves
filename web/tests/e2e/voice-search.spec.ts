@@ -71,6 +71,7 @@ Feature: Voice search
     When the user opens the app
     And the user starts voice search
     Then the station title is Kamppi
+    And the recognized speech text is Heard: "Kamppi"
 
   Scenario: Voice search shows transcription failure status
     Given departures are mocked for voice search
@@ -100,6 +101,7 @@ Feature: Voice search
     When the user opens the app
     And the user starts voice search
     Then the status message is Could not approximate location. Please try again.
+    And the recognized speech text is Heard: "Kamppi"
 
   Scenario: Voice search resolves a spoken line intent to the winning nearby mode
     Given line-intent departures are mocked for voice search
@@ -110,6 +112,7 @@ Feature: Voice search
     And the user starts voice search
     Then the station title is Tram 67 Stop
     And the TRAM mode button is active
+    And the recognized speech text is Heard: "67"
 
   Scenario: Voice search shows ambiguous location choices
     Given departures are mocked for voice search
@@ -119,6 +122,7 @@ Feature: Voice search
     When the user opens the app
     And the user starts voice search
     Then the status message is Multiple matches found. Choose one below.
+    And the recognized speech text is Heard: "Kamppi"
     And two voice choices are visible
     When the user chooses the second voice choice
     Then the station title is Ruoholahti
@@ -652,6 +656,18 @@ Feature: Voice search
             return element?.textContent === "Ruoholahti";
           });
           assert.equal(await page.locator("[data-station-title]").textContent(), "Ruoholahti");
+        },
+      },
+      {
+        pattern: /^Then the recognized speech text is (.+)$/,
+        run: async ({ args, assert, fixtures }) => {
+          const page = fixtures.page as import("@playwright/test").Page;
+          const expected = args[0] ?? "";
+          await page.waitForFunction((text) => {
+            const element = document.querySelector("[data-voice-query]");
+            return element?.textContent === text;
+          }, expected);
+          assert.equal(await page.locator("[data-voice-query]").textContent(), expected);
         },
       },
     ],

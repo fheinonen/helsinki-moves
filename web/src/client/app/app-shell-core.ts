@@ -749,6 +749,11 @@ export function renderAppShellCore(options: RenderAppShellCoreOptions): () => vo
 
   stopSection.append(stopRow, filterPanelControls.panel);
 
+  const voiceQuery = documentRef.createElement("p");
+  voiceQuery.className = "app-shell__voice-query";
+  voiceQuery.dataset.voiceQuery = "true";
+  voiceQuery.setAttribute("aria-live", "polite");
+
   const voiceChoicesView = createVoiceChoicesView(controller, documentRef);
 
   const status = documentRef.createElement("p");
@@ -819,6 +824,7 @@ export function renderAppShellCore(options: RenderAppShellCoreOptions): () => vo
   waitPanel.append(
     modeRow,
     stopSection,
+    voiceQuery,
     voiceChoicesView.element,
     status,
     stationTitle,
@@ -890,6 +896,7 @@ export function renderAppShellCore(options: RenderAppShellCoreOptions): () => vo
     ridePanel.hidden = state.activeView !== "ride";
 
     setTextIfChanged(stationTitle, state.station?.stopName || "");
+    setTextIfChanged(voiceQuery, state.voice.pendingQuery ? `Heard: "${state.voice.pendingQuery}"` : "");
     setTextIfChanged(status, state.statusMessage || "");
     if (state.dataReceivedAtIso !== lastAttributionIso) {
       lastAttributionIso = state.dataReceivedAtIso;

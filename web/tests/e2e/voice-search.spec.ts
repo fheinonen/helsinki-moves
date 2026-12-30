@@ -51,6 +51,90 @@ function buildDeparturesPayload(input: {
   };
 }
 
+async function installFakeSpeechStreaming(
+  page: import("@playwright/test").Page,
+  config: {
+    error?: string;
+    language: "en" | "fi";
+    partial?: string;
+    transcript?: string;
+  }
+): Promise<void> {
+  await page.addInitScript((cfg) => {
+    class FakeAudioContext {
+      state = "running";
+      audioWorklet = {
+        async addModule() {},
+      };
+      createMediaStreamSource() {
+        return {
+          connect() {},
+          disconnect() {},
+        };
+      }
+      async close() {}
+    }
+
+    class FakeAudioWorkletNode {
+      port: { onmessage: ((event: { data: Float32Array }) => void) | null } = { onmessage: null };
+
+      constructor() {
+        window.setTimeout(() => {
+          this.port.onmessage?.({ data: new Float32Array(640).fill(0.1) });
+        }, 40);
+      }
+
+      disconnect() {}
+    }
+
+    class FakeSpeechWorker extends EventTarget {
+      postMessage(message: { id: number; type: string }) {
+        if (message.type === "stream-chunk" && cfg.partial) {
+          window.setTimeout(() => {
+            this.dispatchEvent(
+              new MessageEvent("message", {
+                data: {
+                  id: message.id,
+                  language: cfg.language,
+                  partial: cfg.partial,
+                  type: "partial",
+                },
+              })
+            );
+          }, 20);
+          return;
+        }
+        if (message.type !== "stream-finish") {
+          return;
+        }
+        window.setTimeout(() => {
+          this.dispatchEvent(
+            new MessageEvent("message", {
+              data: cfg.error
+                ? { code: "failed", error: cfg.error, id: message.id, type: "error" }
+                : {
+                    id: message.id,
+                    language: cfg.language,
+                    transcript: cfg.transcript ?? "",
+                    type: "result",
+                  },
+            })
+          );
+        }, 20);
+      }
+
+      terminate() {}
+    }
+
+    Object.defineProperty(window, "AudioContext", { configurable: true, value: FakeAudioContext });
+    Object.defineProperty(window, "AudioWorkletNode", {
+      configurable: true,
+      value: FakeAudioWorkletNode,
+    });
+    Object.defineProperty(window, "Worker", { configurable: true, value: FakeSpeechWorker });
+  }, config);
+}
+
 definePlaywrightFeature(
   test,
   `
@@ -315,100 +399,19 @@ Feature: Voice search
       {
         pattern: /^Given speech transcription returns Kamppi$/,
         run: async ({ fixtures }) => {
-          const page = fixtures.page as import("@playwright/test").Page;
-          await page.addInitScript(() => {
-            class FakeAudioContext {
-              async decodeAudioData() {
-                return {
-                  duration: 0.25,
-                  getChannelData: () => new Float32Array(4000).fill(0.1),
-                  numberOfChannels: 1,
-                  sampleRate: 16000,
-                };
-              }
-              async close() {}
-            }
-            class FakeWorker extends EventTarget {
-              postMessage(message: { id: number; type: string }) {
-                if (message.type !== "transcribe") {
-                  return;
-                }
-                queueMicrotask(() => {
-                  this.dispatchEvent(
-                    new MessageEvent("message", {
-                      data: { id: message.id, language: "fi", transcript: "Kamppi", type: "result" },
-                    })
-                  );
-                });
-              }
-              terminate() {}
-            }
-            Object.defineProperty(window, "AudioContext", { configurable: true, value: FakeAudioContext });
-            Object.defineProperty(window, "Worker", { configurable: true, value: FakeWorker });
+          await installFakeSpeechStreaming(fixtures.page as import("@playwright/test").Page, {
+            language: "fi",
+            transcript: "Kamppi",
           });
         },
       },
       {
         pattern: /^Given live speech streaming emits Kam then Kamppi$/,
         run: async ({ fixtures }) => {
-          const page = fixtures.page as import("@playwright/test").Page;
-          await page.addInitScript(() => {
-            class FakeAudioContext {
-              state = "running";
-              audioWorklet = {
-                async addModule() {},
-              };
-              createMediaStreamSource() {
-                return {
-                  connect() {},
-                  disconnect() {},
-                };
-              }
-              async close() {}
-            }
-            class FakeAudioWorkletNode {
-              port: { onmessage: ((event: MessageEvent<Float32Array>) => void) | null } = {
-                onmessage: null,
-              };
-              constructor() {
-                setTimeout(() => {
-                  this.port.onmessage?.({
-                    data: new Float32Array(640).fill(0.1),
-                  } as MessageEvent<Float32Array>);
-                }, 40);
-              }
-              disconnect() {}
-            }
-            class FakeWorker extends EventTarget {
-              postMessage(message: { id: number; type: string }) {
-                if (message.type === "stream-chunk") {
-                  queueMicrotask(() => {
-                    this.dispatchEvent(
-                      new MessageEvent("message", {
-                        data: { id: message.id, language: "fi", partial: "Kam", type: "partial" },
-                      })
-                    );
-                  });
-                  return;
-                }
-                if (message.type === "stream-finish") {
-                  queueMicrotask(() => {
-                    this.dispatchEvent(
-                      new MessageEvent("message", {
-                        data: { id: message.id, language: "fi", transcript: "Kamppi", type: "result" },
-                      })
-                    );
-                  });
-                }
-              }
-              terminate() {}
-            }
-            Object.defineProperty(window, "AudioContext", { configurable: true, value: FakeAudioContext });
-            Object.defineProperty(window, "AudioWorkletNode", {
-              configurable: true,
-              value: FakeAudioWorkletNode,
-            });
-            Object.defineProperty(window, "Worker", { configurable: true, value: FakeWorker });
+          await installFakeSpeechStreaming(fixtures.page as import("@playwright/test").Page, {
+            language: "fi",
+            partial: "Kam",
+            transcript: "Kamppi",
           });
         },
       },
@@ -424,36 +427,9 @@ Feature: Voice search
       {
         pattern: /^Given speech transcription returns line 67$/,
         run: async ({ fixtures }) => {
-          const page = fixtures.page as import("@playwright/test").Page;
-          await page.addInitScript(() => {
-            class FakeAudioContext {
-              async decodeAudioData() {
-                return {
-                  duration: 0.25,
-                  getChannelData: () => new Float32Array(4000).fill(0.1),
-                  numberOfChannels: 1,
-                  sampleRate: 16000,
-                };
-              }
-              async close() {}
-            }
-            class FakeWorker extends EventTarget {
-              postMessage(message: { id: number; type: string }) {
-                if (message.type !== "transcribe") {
-                  return;
-                }
-                queueMicrotask(() => {
-                  this.dispatchEvent(
-                    new MessageEvent("message", {
-                      data: { id: message.id, language: "en", transcript: "67", type: "result" },
-                    })
-                  );
-                });
-              }
-              terminate() {}
-            }
-            Object.defineProperty(window, "AudioContext", { configurable: true, value: FakeAudioContext });
-            Object.defineProperty(window, "Worker", { configurable: true, value: FakeWorker });
+          await installFakeSpeechStreaming(fixtures.page as import("@playwright/test").Page, {
+            language: "en",
+            transcript: "67",
           });
         },
       },
@@ -553,41 +529,9 @@ Feature: Voice search
       {
         pattern: /^Given speech transcription fails$/,
         run: async ({ fixtures }) => {
-          const page = fixtures.page as import("@playwright/test").Page;
-          await page.addInitScript(() => {
-            class FakeAudioContext {
-              async decodeAudioData() {
-                return {
-                  duration: 0.25,
-                  getChannelData: () => new Float32Array(4000).fill(0.1),
-                  numberOfChannels: 1,
-                  sampleRate: 16000,
-                };
-              }
-              async close() {}
-            }
-            class FakeWorker extends EventTarget {
-              postMessage(message: { id: number; type: string }) {
-                if (message.type !== "transcribe") {
-                  return;
-                }
-                queueMicrotask(() => {
-                  this.dispatchEvent(
-                    new MessageEvent("message", {
-                      data: {
-                        code: "failed",
-                        error: "Could not transcribe speech",
-                        id: message.id,
-                        type: "error",
-                      },
-                    })
-                  );
-                });
-              }
-              terminate() {}
-            }
-            Object.defineProperty(window, "AudioContext", { configurable: true, value: FakeAudioContext });
-            Object.defineProperty(window, "Worker", { configurable: true, value: FakeWorker });
+          await installFakeSpeechStreaming(fixtures.page as import("@playwright/test").Page, {
+            error: "Could not transcribe speech",
+            language: "fi",
           });
         },
       },

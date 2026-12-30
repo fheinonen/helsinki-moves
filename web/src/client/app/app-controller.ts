@@ -16,6 +16,7 @@ import type {
 } from "@client/services/speech-transcribe-client";
 import type { VoiceRecorder } from "@client/features/voice/browser-voice-recorder";
 import type { VoiceAvailability } from "@client/features/voice/voice-capability";
+import { createVoiceError } from "@client/features/voice/voice-errors";
 import type { VoiceTypedFallbackPrompt } from "@client/features/voice/voice-typed-fallback";
 import type { DeparturesSuccessResponse } from "@shared/contracts/departures-contract";
 import { tailCursor, type BoardCursor } from "@shared/domain/board-rank";
@@ -747,35 +748,37 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
         if (typeof speechTranscribeClient.startStream === "function") {
           liveStream = await speechTranscribeClient.startStream({
             onPartial(partial) {
-              if (partial) {
-                store.setVoiceQuery(partial);
-              }
+              if (partial) store.setVoiceQuery(partial);
             },
           });
         }
 
-        const captureOptions = liveStream
-          ? {
-              onAudioChunk(pcm16k: Float32Array) {
-                streamedChunks += 1;
-                liveStream?.push(pcm16k);
-              },
-            }
-          : undefined;
-
-        const recording = await voiceRecorder.capture(captureOptions);
+        const recording = await voiceRecorder.capture(
+          liveStream
+            ? {
+                onAudioChunk(pcm16k) {
+                  streamedChunks += 1;
+                  liveStream?.push(pcm16k);
+                },
+              }
+            : undefined
+        );
         store.setVoicePhase("processing");
         store.setStatus(VOICE_PROCESSING_MESSAGE);
 
         let transcript: string;
-        if (liveStream && streamedChunks > 0) {
+        if (liveStream) {
           const activeStream = liveStream;
           liveStream = null;
+          if (streamedChunks === 0) {
+            activeStream.cancel();
+            throw createVoiceError("voice_no_speech", "No speech detected.");
+          }
           transcript = await activeStream.finish();
-        } else {
-          liveStream?.cancel();
-          liveStream = null;
+        } else if (typeof speechTranscribeClient.transcribe === "function") {
           transcript = await speechTranscribeClient.transcribe(recording);
+        } else {
+          throw createVoiceError("voice_unsupported", VOICE_UNAVAILABLE_MESSAGE);
         }
 
         store.setVoiceQuery(transcript);

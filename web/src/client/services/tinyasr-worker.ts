@@ -1,38 +1,19 @@
-import type { TinyAsrLanguage } from "@client/services/tinyasr-config";
-import { createTinyAsrEngine, type TinyAsrEngine } from "@client/services/tinyasr-engine";
+import {
+  createTinyAsrEngine,
+  type TinyAsrEngine,
+  type TinyAsrLanguage,
+} from "@client/services/tinyasr-engine";
 
 export type TinyAsrWorkerRequest =
-  | { id: number; pcm: Float32Array; type: "transcribe" }
   | { id: number; type: "stream-start" }
   | { id: number; pcm: Float32Array; type: "stream-chunk" }
   | { id: number; type: "stream-finish" }
   | { id: number; type: "stream-cancel" };
 
-export interface TinyAsrWorkerPartialMessage {
-  id: number;
-  language: TinyAsrLanguage;
-  partial: string;
-  type: "partial";
-}
-
-export interface TinyAsrWorkerSuccessMessage {
-  id: number;
-  language: TinyAsrLanguage;
-  transcript: string;
-  type: "result";
-}
-
-export interface TinyAsrWorkerErrorMessage {
-  code: "failed" | "unavailable";
-  error: string;
-  id: number;
-  type: "error";
-}
-
 export type TinyAsrWorkerResponse =
-  | TinyAsrWorkerErrorMessage
-  | TinyAsrWorkerPartialMessage
-  | TinyAsrWorkerSuccessMessage;
+  | { id: number; language: TinyAsrLanguage; partial: string; type: "partial" }
+  | { id: number; language: TinyAsrLanguage; transcript: string; type: "result" }
+  | { code: "failed" | "unavailable"; error: string; id: number; type: "error" };
 
 export interface TinyAsrWorkerScope {
   addEventListener(
@@ -42,29 +23,11 @@ export interface TinyAsrWorkerScope {
   postMessage(message: TinyAsrWorkerResponse): void;
 }
 
-function classifyWorkerError(error: unknown): "failed" | "unavailable" {
-  const message = String(error instanceof Error ? error.message : error).toLowerCase();
-  if (
-    message.includes("webassembly") ||
-    message.includes("gzip decompression is unavailable")
-  ) {
-    return "unavailable";
-  }
-  return "failed";
-}
-
-function postWorkerError(
-  scope: TinyAsrWorkerScope,
-  id: number,
-  error: unknown
-): void {
-  const message = error instanceof Error ? error.message : "Could not transcribe speech";
-  scope.postMessage({
-    code: classifyWorkerError(error),
-    error: message,
-    id,
-    type: "error",
-  });
+function classifyError(error: unknown): "failed" | "unavailable" {
+  const text = String(error instanceof Error ? error.message : error).toLowerCase();
+  return text.includes("webassembly") || text.includes("gzip decompression is unavailable")
+    ? "unavailable"
+    : "failed";
 }
 
 export function bindTinyAsrWorker(
@@ -72,92 +35,52 @@ export function bindTinyAsrWorker(
   createEngine: () => TinyAsrEngine = () => createTinyAsrEngine()
 ): void {
   const engine = createEngine();
-  const canceledStreams = new Set<number>();
-  let streamFailedId: number | null = null;
+  const canceled = new Set<number>();
+  let failedId: number | null = null;
   let queue: Promise<void> = Promise.resolve();
 
-  function enqueue(task: () => Promise<void>): void {
-    queue = queue.then(task, task);
-  }
-
-  async function handleRequest(request: TinyAsrWorkerRequest): Promise<void> {
-    if (request.type === "transcribe") {
-      try {
-        const result = await engine.transcribe(request.pcm);
-        scope.postMessage({
-          id: request.id,
-          language: result.language,
-          transcript: result.transcript,
-          type: "result",
-        });
-      } catch (error) {
-        postWorkerError(scope, request.id, error);
-      }
-      return;
-    }
-
-    if (request.type === "stream-cancel") {
-      canceledStreams.add(request.id);
+  async function handle(req: TinyAsrWorkerRequest): Promise<void> {
+    if (req.type === "stream-cancel") {
       engine.cancelStream();
       return;
     }
-
-    if (canceledStreams.has(request.id) || streamFailedId === request.id) {
-      return;
-    }
+    if (canceled.has(req.id) || failedId === req.id) return;
 
     try {
-      if (request.type === "stream-start") {
+      if (req.type === "stream-start") {
         await engine.startStream();
         return;
       }
-      if (request.type === "stream-chunk") {
-        const update = await engine.pushStream(request.pcm);
-        if (!canceledStreams.has(request.id)) {
-          scope.postMessage({
-            id: request.id,
-            language: update.language,
-            partial: update.partial,
-            type: "partial",
-          });
+      if (req.type === "stream-chunk") {
+        const update = await engine.pushStream(req.pcm);
+        if (!canceled.has(req.id)) {
+          scope.postMessage({ id: req.id, ...update, type: "partial" });
         }
         return;
       }
       const result = await engine.finishStream();
-      if (!canceledStreams.has(request.id)) {
-        scope.postMessage({
-          id: request.id,
-          language: result.language,
-          transcript: result.transcript,
-          type: "result",
-        });
+      if (!canceled.has(req.id)) {
+        scope.postMessage({ id: req.id, ...result, type: "result" });
       }
     } catch (error) {
-      streamFailedId = request.id;
+      failedId = req.id;
       engine.cancelStream();
-      postWorkerError(scope, request.id, error);
+      scope.postMessage({
+        code: classifyError(error),
+        error: error instanceof Error ? error.message : "Could not transcribe speech",
+        id: req.id,
+        type: "error",
+      });
     }
   }
 
   scope.addEventListener("message", (event) => {
-    const request = event.data;
-    if (
-      !request ||
-      ![
-        "transcribe",
-        "stream-start",
-        "stream-chunk",
-        "stream-finish",
-        "stream-cancel",
-      ].includes(request.type)
-    ) {
+    const req = event.data;
+    if (!req || !["stream-start", "stream-chunk", "stream-finish", "stream-cancel"].includes(req.type)) {
       return;
     }
-
-    if (request.type === "stream-cancel") {
-      canceledStreams.add(request.id);
-    }
-    enqueue(() => handleRequest(request));
+    if (req.type === "stream-cancel") canceled.add(req.id);
+    queue = queue.then(() => handle(req), () => handle(req));
   });
 }
 

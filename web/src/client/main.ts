@@ -55,24 +55,13 @@ function createLazyGeocodeClient(): GeocodeClient {
 
 function createLazySpeechTranscribeClient(): SpeechTranscribeClient {
   let inner: SpeechTranscribeClient | null = null;
-  async function loadInner(): Promise<SpeechTranscribeClient> {
-    if (!inner) {
-      const mod = await loadVoiceFeature();
-      inner = mod.createBrowserSpeechTranscribeClient();
-    }
-    return inner;
-  }
   return {
     async startStream(options) {
-      const client = await loadInner();
-      if (!client.startStream) {
-        throw new Error("Voice streaming is unavailable");
+      if (!inner) {
+        const mod = await loadVoiceFeature();
+        inner = mod.createBrowserSpeechTranscribeClient();
       }
-      return client.startStream(options);
-    },
-    async transcribe(recording) {
-      const client = await loadInner();
-      return client.transcribe(recording);
+      return inner.startStream!(options);
     },
   };
 }

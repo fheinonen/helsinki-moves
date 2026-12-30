@@ -581,6 +581,11 @@ button {
   font-weight: 500;
 }
 
+.app-shell__voice-query.is-live {
+  font-style: italic;
+  opacity: 0.86;
+}
+
 .app-shell__voice-choices {
   display: grid;
   gap: 0.6rem;

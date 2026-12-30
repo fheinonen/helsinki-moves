@@ -6,8 +6,8 @@ import {
   type TinyAsrWorkerLike,
 } from "@client/services/speech-transcribe-client";
 import type {
+  TinyAsrWorkerRequest,
   TinyAsrWorkerResponse,
-  TinyAsrWorkerTranscribeRequest,
 } from "@client/services/tinyasr-worker";
 import { getVoiceErrorCode } from "@client/features/voice/voice-errors";
 
@@ -15,7 +15,8 @@ interface World {
   client?: SpeechTranscribeClient;
   errorCode?: string;
   errorMessage?: string;
-  postedMessages?: TinyAsrWorkerTranscribeRequest[];
+  partials?: string[];
+  postedMessages?: TinyAsrWorkerRequest[];
   terminatedCount?: number;
   transcript?: string;
 }
@@ -27,7 +28,7 @@ class FakeTinyAsrWorker implements TinyAsrWorkerLike {
 
   constructor(
     private readonly onPost: (
-      message: TinyAsrWorkerTranscribeRequest,
+      message: TinyAsrWorkerRequest,
       emit: (response: TinyAsrWorkerResponse) => void,
       emitCrash: () => void
     ) => void,
@@ -47,7 +48,7 @@ class FakeTinyAsrWorker implements TinyAsrWorkerLike {
     this.messageListeners.push(listener as (event: MessageEvent<TinyAsrWorkerResponse>) => void);
   }
 
-  postMessage(message: TinyAsrWorkerTranscribeRequest): void {
+  postMessage(message: TinyAsrWorkerRequest): void {
     this.onPost(
       message,
       (response) => {
@@ -71,7 +72,7 @@ class FakeTinyAsrWorker implements TinyAsrWorkerLike {
 function createWorkerClient(
   world: World,
   onPost: (
-    message: TinyAsrWorkerTranscribeRequest,
+    message: TinyAsrWorkerRequest,
     emit: (response: TinyAsrWorkerResponse) => void,
     emitCrash: () => void
   ) => void
@@ -159,6 +160,11 @@ Feature: Browser speech transcribe client
     Given the browser speech transcribe client reuses a worker across calls
     When speech is transcribed twice with a no-speech worker error on the second call
     Then the first transcript equals Pasila and the second error code is voice_no_speech
+
+  Scenario: Live streaming forwards partial updates and resolves the final transcript
+    Given the browser speech transcribe client streams live partials for Kamppi
+    When live audio chunks are streamed and finished
+    Then the streamed partials equal Kam|Kamppi and final transcript equals Kamppi
   `,
   {
     createWorld: () => ({}),
@@ -299,9 +305,13 @@ Feature: Browser speech transcribe client
       {
         pattern: /^Then one PCM transcription message was sent to the worker$/,
         run: ({ assert, world }) => {
+          const message = world.postedMessages?.[0];
           assert.equal(world.postedMessages?.length, 1);
-          assert.equal(world.postedMessages?.[0]?.type, "transcribe");
-          assert.equal(world.postedMessages?.[0]?.pcm instanceof Float32Array, true);
+          assert.equal(message?.type, "transcribe");
+          assert.equal(
+            message?.type === "transcribe" && message.pcm instanceof Float32Array,
+            true
+          );
         },
       },
       {
@@ -365,6 +375,61 @@ Feature: Browser speech transcribe client
         run: ({ assert, world }) => {
           assert.equal(world.transcript, "Pasila");
           assert.equal(world.errorCode, "voice_no_speech");
+        },
+      },
+      {
+        pattern: /^Given the browser speech transcribe client streams live partials for Kamppi$/,
+        run: ({ world }) => {
+          let chunkCount = 0;
+          world.client = createWorkerClient(world, (message, emit) => {
+            if (message.type === "stream-chunk") {
+              chunkCount += 1;
+              emit({
+                id: message.id,
+                language: "fi",
+                partial: chunkCount === 1 ? "Kam" : "Kamppi",
+                type: "partial",
+              });
+              return;
+            }
+            if (message.type === "stream-finish") {
+              emit({
+                id: message.id,
+                language: "fi",
+                transcript: "Kamppi",
+                type: "result",
+              });
+            }
+          });
+        },
+      },
+      {
+        pattern: /^When live audio chunks are streamed and finished$/,
+        run: async ({ world }) => {
+          if (!world.client?.startStream) {
+            throw new Error("Expected streaming speech client");
+          }
+          const partials: string[] = [];
+          const stream = await world.client.startStream({
+            onPartial(text) {
+              partials.push(text);
+            },
+          });
+          stream.push(new Float32Array([0.1, 0.2]));
+          stream.push(new Float32Array([0.3, 0.4]));
+          world.transcript = await stream.finish();
+          world.partials = partials;
+
+          const canceled = await world.client.startStream();
+          canceled.cancel();
+          canceled.cancel();
+        },
+      },
+      {
+        pattern: /^Then the streamed partials equal Kam\|Kamppi and final transcript equals Kamppi$/,
+        run: ({ assert, world }) => {
+          assert.equal((world.partials ?? []).join("|"), "Kam|Kamppi");
+          assert.equal(world.transcript, "Kamppi");
         },
       },
     ],

@@ -14,6 +14,7 @@ const LANG_BUFFER_BYTES = 32;
 export interface TinyAsrWasmExports {
   memory: WebAssembly.Memory;
   tinyasr_alloc(len: number): number;
+  tinyasr_clock(): number;
   tinyasr_dealloc(ptr: number, len: number): void;
   tinyasr_file_finish(filePtr: number): void;
   tinyasr_file_free(filePtr: number): void;
@@ -35,6 +36,18 @@ export interface TinyAsrWasmExports {
     errPtr: number,
     errLen: number
   ): number;
+  tinyasr_session_finish(sessionPtr: number): number;
+  tinyasr_session_free(sessionPtr: number): void;
+  tinyasr_session_new(
+    modelPtr: number,
+    langPtr: number,
+    clockFn: number,
+    beam: number,
+    lowCpu: number,
+    errPtr: number,
+    errLen: number
+  ): number;
+  tinyasr_session_push(sessionPtr: number, pcmPtr: number, len: number): number;
   tinylid_alloc(len: number): number;
   tinylid_dealloc(ptr: number, len: number): void;
   tinylid_detect(
@@ -51,13 +64,26 @@ export interface TinyAsrWasmExports {
   tinylid_set_vad(handle: number, vadPtr: number, len: number): number;
 }
 
+export interface TinyAsrStreamSession {
+  dispose(): void;
+  finish(): string;
+  push(pcm: Float32Array): string;
+}
+
 export interface TinyAsrRuntime {
+  createSession(lang: TinyAsrLanguage, beam?: number): TinyAsrStreamSession;
   detectLanguage(pcm: Float32Array): TinyAsrLanguage;
   dispose(): void;
   hasModel(lang: TinyAsrLanguage): boolean;
   loadLid(lidBytes: Uint8Array, vadBytes: Uint8Array): void;
   loadModel(lang: TinyAsrLanguage, modelBytes: Uint8Array, vadBytes: Uint8Array): void;
   transcribe(lang: TinyAsrLanguage, pcm: Float32Array, beam?: number): string;
+}
+
+interface SessionTranscriptState {
+  committed: TinyAsrWordToken[];
+  open: TinyAsrWordToken[];
+  tail: TinyAsrWordToken[];
 }
 
 const textDecoder = new TextDecoder();
@@ -93,18 +119,49 @@ function allocCString(
   return allocBytes(memory, alloc, textEncoder.encode(`${value}\0`));
 }
 
+function filterWordTokens(value: unknown): TinyAsrWordToken[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter(
+    (item): item is TinyAsrWordToken =>
+      typeof item === "object" && item !== null && typeof (item as { text?: unknown }).text === "string"
+  );
+}
+
 function parseWordChunk(rawJson: string): TinyAsrWordToken[] {
   if (!rawJson) {
     return [];
   }
-  const parsed: unknown = JSON.parse(rawJson);
-  if (!Array.isArray(parsed)) {
-    return [];
+  return filterWordTokens(JSON.parse(rawJson));
+}
+
+function applySessionEvents(state: SessionTranscriptState, rawJson: string): string {
+  if (rawJson) {
+    const events: unknown = JSON.parse(rawJson);
+    if (Array.isArray(events)) {
+      for (const entry of events) {
+        if (typeof entry !== "object" || entry === null) {
+          continue;
+        }
+        const record = entry as Record<string, unknown>;
+        if (record.type === "commit") {
+          state.committed.push(...filterWordTokens(record.words));
+          state.open = [];
+          state.tail = [];
+        } else if (record.type === "replace") {
+          state.committed = filterWordTokens(record.words);
+          state.open = [];
+          state.tail = [];
+        } else if (record.type === "partial") {
+          state.open = filterWordTokens(record.open);
+          state.tail = filterWordTokens(record.tail);
+        }
+      }
+    }
   }
-  return parsed.filter(
-    (item): item is TinyAsrWordToken =>
-      typeof item === "object" && item !== null && typeof (item as { text?: unknown }).text === "string"
-  );
+
+  return formatTinyAsrWords([state.committed, state.open, state.tail]);
 }
 
 export function createTinyAsrRuntime(exports: TinyAsrWasmExports): TinyAsrRuntime {
@@ -119,7 +176,91 @@ export function createTinyAsrRuntime(exports: TinyAsrWasmExports): TinyAsrRuntim
     }
   }
 
+  function withPcmPointer<T>(pcm: Float32Array, callback: (ptr: number) => T): T {
+    const byteLen = pcm.length * 4;
+    const ptr = exports.tinyasr_alloc(byteLen);
+    try {
+      new Float32Array(exports.memory.buffer, ptr, pcm.length).set(pcm);
+      return callback(ptr);
+    } finally {
+      exports.tinyasr_dealloc(ptr, byteLen);
+    }
+  }
+
   return {
+    createSession(lang, beam = DEFAULT_BEAM_WIDTH) {
+      const modelHandle = models.get(lang);
+      if (!modelHandle) {
+        throw new Error(`TinyASR model for ${lang} is not loaded`);
+      }
+
+      const [langPtr, langLen] = allocCString(exports.memory, exports.tinyasr_alloc, lang);
+      const errPtr = exports.tinyasr_alloc(ERROR_BUFFER_BYTES);
+      let sessionHandle = 0;
+
+      try {
+        new Uint8Array(exports.memory.buffer, errPtr, ERROR_BUFFER_BYTES).fill(0);
+        sessionHandle = exports.tinyasr_session_new(
+          modelHandle,
+          langPtr,
+          exports.tinyasr_clock(),
+          beam,
+          0,
+          errPtr,
+          ERROR_BUFFER_BYTES
+        );
+        if (!sessionHandle) {
+          const reason = readCString(exports.memory, errPtr);
+          throw new Error(reason || `Could not start TinyASR session for ${lang}`);
+        }
+      } finally {
+        exports.tinyasr_dealloc(langPtr, langLen);
+        exports.tinyasr_dealloc(errPtr, ERROR_BUFFER_BYTES);
+      }
+
+      const state: SessionTranscriptState = {
+        committed: [],
+        open: [],
+        tail: [],
+      };
+
+      return {
+        dispose() {
+          if (sessionHandle) {
+            exports.tinyasr_session_free(sessionHandle);
+            sessionHandle = 0;
+          }
+        },
+
+        finish() {
+          if (!sessionHandle) {
+            return formatTinyAsrWords([state.committed, state.open, state.tail]);
+          }
+          const activeHandle = sessionHandle;
+          sessionHandle = 0;
+          try {
+            const rawJson = readCString(
+              exports.memory,
+              exports.tinyasr_session_finish(activeHandle)
+            );
+            return applySessionEvents(state, rawJson);
+          } finally {
+            exports.tinyasr_session_free(activeHandle);
+          }
+        },
+
+        push(pcm) {
+          if (!sessionHandle || pcm.length === 0) {
+            return formatTinyAsrWords([state.committed, state.open, state.tail]);
+          }
+          const rawJson = withPcmPointer(pcm, (ptr) =>
+            readCString(exports.memory, exports.tinyasr_session_push(sessionHandle, ptr, pcm.length))
+          );
+          return applySessionEvents(state, rawJson);
+        },
+      };
+    },
+
     detectLanguage(pcm) {
       if (!lidHandle || pcm.length === 0) {
         return selectTinyAsrLanguage({ detected: false, lang: "", probability: 0 });
@@ -271,14 +412,9 @@ export function createTinyAsrRuntime(exports: TinyAsrWasmExports): TinyAsrRuntim
       try {
         for (let offset = 0; offset < pcm.length; offset += FILE_CHUNK_SAMPLES) {
           const slice = pcm.subarray(offset, Math.min(offset + FILE_CHUNK_SAMPLES, pcm.length));
-          const pcmByteLen = slice.length * 4;
-          const pcmPtr = exports.tinyasr_alloc(pcmByteLen);
-          try {
-            new Float32Array(exports.memory.buffer, pcmPtr, slice.length).set(slice);
-            exports.tinyasr_file_push(fileHandle, pcmPtr, slice.length);
-          } finally {
-            exports.tinyasr_dealloc(pcmPtr, pcmByteLen);
-          }
+          withPcmPointer(slice, (ptr) => {
+            exports.tinyasr_file_push(fileHandle, ptr, slice.length);
+          });
           drainFileChunks(fileHandle, chunks);
         }
         exports.tinyasr_file_finish(fileHandle);

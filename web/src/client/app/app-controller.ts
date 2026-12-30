@@ -10,7 +10,10 @@ import {
 } from "@client/features/voice/voice-line-intent";
 import type { GeocodeClient } from "@client/services/geocode-client";
 import type { LocationResult, LocationService } from "@client/services/location-service";
-import type { SpeechTranscribeClient } from "@client/services/speech-transcribe-client";
+import type {
+  SpeechTranscribeClient,
+  SpeechTranscribeStream,
+} from "@client/services/speech-transcribe-client";
 import type { VoiceRecorder } from "@client/features/voice/browser-voice-recorder";
 import type { VoiceAvailability } from "@client/features/voice/voice-capability";
 import type { VoiceTypedFallbackPrompt } from "@client/features/voice/voice-typed-fallback";
@@ -737,14 +740,48 @@ export function createAppController(options: CreateAppControllerOptions): AppCon
       store.setVoicePhase("listening");
       store.setStatus(VOICE_LISTENING_MESSAGE);
 
+      let liveStream: SpeechTranscribeStream | null = null;
+      let streamedChunks = 0;
+
       try {
-        const recording = await voiceRecorder.capture();
+        if (typeof speechTranscribeClient.startStream === "function") {
+          liveStream = await speechTranscribeClient.startStream({
+            onPartial(partial) {
+              if (partial) {
+                store.setVoiceQuery(partial);
+              }
+            },
+          });
+        }
+
+        const captureOptions = liveStream
+          ? {
+              onAudioChunk(pcm16k: Float32Array) {
+                streamedChunks += 1;
+                liveStream?.push(pcm16k);
+              },
+            }
+          : undefined;
+
+        const recording = await voiceRecorder.capture(captureOptions);
         store.setVoicePhase("processing");
         store.setStatus(VOICE_PROCESSING_MESSAGE);
-        const transcript = await speechTranscribeClient.transcribe(recording);
+
+        let transcript: string;
+        if (liveStream && streamedChunks > 0) {
+          const activeStream = liveStream;
+          liveStream = null;
+          transcript = await activeStream.finish();
+        } else {
+          liveStream?.cancel();
+          liveStream = null;
+          transcript = await speechTranscribeClient.transcribe(recording);
+        }
+
         store.setVoiceQuery(transcript);
         await resolveVoiceTranscript(transcript);
       } catch (error) {
+        liveStream?.cancel();
         if (await tryTypedVoiceFallback(error)) {
           return;
         }

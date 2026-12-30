@@ -2,24 +2,32 @@ import type { SpeechTranscribeRequest } from "@shared/contracts/speech-contract"
 import { createVoiceError, getVoiceErrorCode } from "@client/features/voice/voice-errors";
 import { decodeAudioToPcm16k } from "@client/services/tinyasr-audio";
 import type {
+  TinyAsrWorkerRequest,
   TinyAsrWorkerResponse,
-  TinyAsrWorkerTranscribeRequest,
 } from "@client/services/tinyasr-worker";
 
+export interface SpeechTranscribeStreamOptions {
+  onPartial?: (transcript: string) => void;
+}
+
+export interface SpeechTranscribeStream {
+  cancel(): void;
+  finish(): Promise<string>;
+  push(pcm16k: Float32Array): void;
+}
+
 export interface SpeechTranscribeClient {
+  startStream?(options?: SpeechTranscribeStreamOptions): Promise<SpeechTranscribeStream>;
   transcribe(payload: SpeechTranscribeRequest): Promise<string>;
 }
 
 export interface TinyAsrWorkerLike {
-  addEventListener(
-    type: "error",
-    listener: (event: Event) => void
-  ): void;
+  addEventListener(type: "error", listener: (event: Event) => void): void;
   addEventListener(
     type: "message",
     listener: (event: MessageEvent<TinyAsrWorkerResponse>) => void
   ): void;
-  postMessage(message: TinyAsrWorkerTranscribeRequest, transfer?: Transferable[]): void;
+  postMessage(message: TinyAsrWorkerRequest, transfer?: Transferable[]): void;
   terminate(): void;
 }
 
@@ -33,6 +41,7 @@ export interface CreateBrowserSpeechTranscribeClientOptions {
 }
 
 interface PendingRequest {
+  onPartial?: (transcript: string) => void;
   reject: (error: Error) => void;
   resolve: (transcript: string) => void;
 }
@@ -85,6 +94,34 @@ export function createBrowserSpeechTranscribeClient(
     }
   }
 
+  function handleWorkerMessage(message: TinyAsrWorkerResponse): void {
+    if (!message || typeof message.id !== "number") {
+      return;
+    }
+    const entry = pending.get(message.id);
+    if (!entry) {
+      return;
+    }
+
+    if (message.type === "partial") {
+      entry.onPartial?.(String(message.partial || "").trim());
+      return;
+    }
+
+    pending.delete(message.id);
+    if (message.type === "error") {
+      entry.reject(mapWorkerError(message.code, message.error));
+      return;
+    }
+
+    const transcript = String(message.transcript || "").trim();
+    if (!transcript) {
+      entry.reject(createVoiceError("voice_no_speech", VOICE_NO_SPEECH_MESSAGE));
+      return;
+    }
+    entry.resolve(transcript);
+  }
+
   function getWorker(): TinyAsrWorkerLike {
     if (worker) {
       return worker;
@@ -115,27 +152,7 @@ export function createBrowserSpeechTranscribeClient(
     }
 
     created.addEventListener("message", (event) => {
-      const message = event.data;
-      if (!message || typeof message.id !== "number") {
-        return;
-      }
-      const entry = pending.get(message.id);
-      if (!entry) {
-        return;
-      }
-      pending.delete(message.id);
-
-      if (message.type === "error") {
-        entry.reject(mapWorkerError(message.code, message.error));
-        return;
-      }
-
-      const transcript = String(message.transcript || "").trim();
-      if (!transcript) {
-        entry.reject(createVoiceError("voice_no_speech", VOICE_NO_SPEECH_MESSAGE));
-        return;
-      }
-      entry.resolve(transcript);
+      handleWorkerMessage(event.data);
     });
 
     created.addEventListener("error", () => {
@@ -163,6 +180,60 @@ export function createBrowserSpeechTranscribeClient(
   }
 
   return {
+    async startStream(streamOptions = {}) {
+      const activeWorker = getWorker();
+      const id = ++nextRequestId;
+      let settled = false;
+
+      let resolveResult!: (transcript: string) => void;
+      let rejectResult!: (error: Error) => void;
+      const resultPromise = new Promise<string>((resolve, reject) => {
+        resolveResult = resolve;
+        rejectResult = reject;
+      });
+      // Prevent unhandled rejection if worker fails before finish() is awaited.
+      resultPromise.catch(() => undefined);
+
+      pending.set(id, {
+        onPartial: streamOptions.onPartial,
+        reject: (error) => {
+          settled = true;
+          rejectResult(error);
+        },
+        resolve: (transcript) => {
+          settled = true;
+          resolveResult(transcript);
+        },
+      });
+      activeWorker.postMessage({ id, type: "stream-start" });
+
+      return {
+        cancel() {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          pending.delete(id);
+          activeWorker.postMessage({ id, type: "stream-cancel" });
+        },
+
+        finish() {
+          if (!settled) {
+            activeWorker.postMessage({ id, type: "stream-finish" });
+          }
+          return resultPromise;
+        },
+
+        push(pcm16k) {
+          if (settled || pcm16k.length === 0) {
+            return;
+          }
+          const copy = pcm16k.slice();
+          activeWorker.postMessage({ id, pcm: copy, type: "stream-chunk" }, [copy.buffer]);
+        },
+      };
+    },
+
     async transcribe(payload) {
       const activeWorker = getWorker();
       const pcm = await decodeRecording(payload.content);

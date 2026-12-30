@@ -897,6 +897,7 @@ export function renderAppShellCore(options: RenderAppShellCoreOptions): () => vo
 
     setTextIfChanged(stationTitle, state.station?.stopName || "");
     setTextIfChanged(voiceQuery, state.voice.pendingQuery ? `Heard: "${state.voice.pendingQuery}"` : "");
+    voiceQuery.classList.toggle("is-live", state.voice.phase === "listening");
     setTextIfChanged(status, state.statusMessage || "");
     if (state.dataReceivedAtIso !== lastAttributionIso) {
       lastAttributionIso = state.dataReceivedAtIso;

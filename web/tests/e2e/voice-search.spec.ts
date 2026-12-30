@@ -126,6 +126,17 @@ Feature: Voice search
     And two voice choices are visible
     When the user chooses the second voice choice
     Then the station title is Ruoholahti
+
+  Scenario: Voice search updates recognized speech in realtime while listening
+    Given departures are mocked for voice search
+    And browser voice APIs are available
+    And live speech streaming emits Kam then Kamppi
+    And geocode resolves Kamppi
+    When the user opens the app
+    And the user starts voice search
+    Then the live recognized speech updates to Heard: "Kam" while listening
+    And the station title is Kamppi
+    And the recognized speech text is Heard: "Kamppi"
   `,
   {
     createWorld: async () => ({}),
@@ -318,7 +329,10 @@ Feature: Voice search
               async close() {}
             }
             class FakeWorker extends EventTarget {
-              postMessage(message: { id: number }) {
+              postMessage(message: { id: number; type: string }) {
+                if (message.type !== "transcribe") {
+                  return;
+                }
                 queueMicrotask(() => {
                   this.dispatchEvent(
                     new MessageEvent("message", {
@@ -330,6 +344,70 @@ Feature: Voice search
               terminate() {}
             }
             Object.defineProperty(window, "AudioContext", { configurable: true, value: FakeAudioContext });
+            Object.defineProperty(window, "Worker", { configurable: true, value: FakeWorker });
+          });
+        },
+      },
+      {
+        pattern: /^Given live speech streaming emits Kam then Kamppi$/,
+        run: async ({ fixtures }) => {
+          const page = fixtures.page as import("@playwright/test").Page;
+          await page.addInitScript(() => {
+            class FakeAudioContext {
+              state = "running";
+              audioWorklet = {
+                async addModule() {},
+              };
+              createMediaStreamSource() {
+                return {
+                  connect() {},
+                  disconnect() {},
+                };
+              }
+              async close() {}
+            }
+            class FakeAudioWorkletNode {
+              port: { onmessage: ((event: MessageEvent<Float32Array>) => void) | null } = {
+                onmessage: null,
+              };
+              constructor() {
+                setTimeout(() => {
+                  this.port.onmessage?.({
+                    data: new Float32Array(640).fill(0.1),
+                  } as MessageEvent<Float32Array>);
+                }, 40);
+              }
+              disconnect() {}
+            }
+            class FakeWorker extends EventTarget {
+              postMessage(message: { id: number; type: string }) {
+                if (message.type === "stream-chunk") {
+                  queueMicrotask(() => {
+                    this.dispatchEvent(
+                      new MessageEvent("message", {
+                        data: { id: message.id, language: "fi", partial: "Kam", type: "partial" },
+                      })
+                    );
+                  });
+                  return;
+                }
+                if (message.type === "stream-finish") {
+                  queueMicrotask(() => {
+                    this.dispatchEvent(
+                      new MessageEvent("message", {
+                        data: { id: message.id, language: "fi", transcript: "Kamppi", type: "result" },
+                      })
+                    );
+                  });
+                }
+              }
+              terminate() {}
+            }
+            Object.defineProperty(window, "AudioContext", { configurable: true, value: FakeAudioContext });
+            Object.defineProperty(window, "AudioWorkletNode", {
+              configurable: true,
+              value: FakeAudioWorkletNode,
+            });
             Object.defineProperty(window, "Worker", { configurable: true, value: FakeWorker });
           });
         },
@@ -360,7 +438,10 @@ Feature: Voice search
               async close() {}
             }
             class FakeWorker extends EventTarget {
-              postMessage(message: { id: number }) {
+              postMessage(message: { id: number; type: string }) {
+                if (message.type !== "transcribe") {
+                  return;
+                }
                 queueMicrotask(() => {
                   this.dispatchEvent(
                     new MessageEvent("message", {
@@ -486,7 +567,10 @@ Feature: Voice search
               async close() {}
             }
             class FakeWorker extends EventTarget {
-              postMessage(message: { id: number }) {
+              postMessage(message: { id: number; type: string }) {
+                if (message.type !== "transcribe") {
+                  return;
+                }
                 queueMicrotask(() => {
                   this.dispatchEvent(
                     new MessageEvent("message", {
@@ -666,6 +750,18 @@ Feature: Voice search
           await page.waitForFunction((text) => {
             const element = document.querySelector("[data-voice-query]");
             return element?.textContent === text;
+          }, expected);
+          assert.equal(await page.locator("[data-voice-query]").textContent(), expected);
+        },
+      },
+      {
+        pattern: /^Then the live recognized speech updates to (.+) while listening$/,
+        run: async ({ args, assert, fixtures }) => {
+          const page = fixtures.page as import("@playwright/test").Page;
+          const expected = args[0] ?? "";
+          await page.waitForFunction((text) => {
+            const element = document.querySelector("[data-voice-query]");
+            return element?.textContent === text && element.classList.contains("is-live");
           }, expected);
           assert.equal(await page.locator("[data-voice-query]").textContent(), expected);
         },

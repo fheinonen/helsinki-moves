@@ -24,9 +24,9 @@ import {
 } from "@client/services/tinyasr-runtime";
 import {
   bindTinyAsrWorker,
+  type TinyAsrWorkerRequest,
   type TinyAsrWorkerResponse,
   type TinyAsrWorkerScope,
-  type TinyAsrWorkerTranscribeRequest,
 } from "@client/services/tinyasr-worker";
 
 interface FakeWasmHarness {
@@ -34,6 +34,7 @@ interface FakeWasmHarness {
   freedHandles: number[];
   loadedModelLangs: string[];
   setDetection(input: { lang: string; prob: number; rc: number }): void;
+  setSessionEvents(input: { finish?: string; pushes?: string[] }): void;
   setTranscriptChunks(chunks: string[]): void;
 }
 
@@ -45,6 +46,9 @@ function createFakeTinyAsrWasm(): FakeWasmHarness {
   let nextHandle = 10;
   let detection = { lang: "fi", prob: 0.92, rc: 1 };
   let transcriptChunks = ['[{"text":"Kamppi.","start":0.1,"end":0.4}]'];
+  let sessionPushEvents = ['[{"type":"partial","open":[{"text":"Kam"}],"tail":[]}]'];
+  let sessionFinishEvent = '[{"type":"commit","words":[{"text":"Kamppi."}]}]';
+  let sessionPushIndex = 0;
   let drainQueue: string[] = [];
   const freedHandles: number[] = [];
   const loadedModelLangs: string[] = [];
@@ -69,9 +73,16 @@ function createFakeTinyAsrWasm(): FakeWasmHarness {
     return textDecoder.decode(bytes.subarray(ptr, end));
   };
 
+  const allocJson = (raw: string): number => {
+    const ptr = alloc(raw.length + 1);
+    writeCString(ptr, raw);
+    return ptr;
+  };
+
   const exports: TinyAsrWasmExports = {
     memory,
     tinyasr_alloc: alloc,
+    tinyasr_clock: () => 1,
     tinyasr_dealloc: () => undefined,
     tinyasr_file_finish: () => {
       drainQueue = [...transcriptChunks];
@@ -89,15 +100,28 @@ function createFakeTinyAsrWasm(): FakeWasmHarness {
       if (!next) {
         return 0;
       }
-      const ptr = alloc(next.length + 1);
-      writeCString(ptr, next);
-      return ptr;
+      return allocJson(next);
     },
     tinyasr_file_push: () => undefined,
     tinyasr_free: (handle) => {
       freedHandles.push(handle);
     },
     tinyasr_load: () => ++nextHandle,
+    tinyasr_session_finish: () => allocJson(sessionFinishEvent),
+    tinyasr_session_free: (handle) => {
+      freedHandles.push(handle);
+    },
+    tinyasr_session_new: (_modelPtr, langPtr) => {
+      loadedModelLangs.push(readCString(langPtr));
+      sessionPushIndex = 0;
+      return ++nextHandle;
+    },
+    tinyasr_session_push: () => {
+      const next =
+        sessionPushEvents[Math.min(sessionPushIndex, sessionPushEvents.length - 1)] ?? "[]";
+      sessionPushIndex += 1;
+      return allocJson(next);
+    },
     tinylid_alloc: alloc,
     tinylid_dealloc: () => undefined,
     tinylid_detect: (_h, _pcm, _len, _cands, langOutPtr, _langLen, probOutPtr) => {
@@ -120,6 +144,14 @@ function createFakeTinyAsrWasm(): FakeWasmHarness {
     loadedModelLangs,
     setDetection(input) {
       detection = input;
+    },
+    setSessionEvents(input) {
+      if (input.pushes) {
+        sessionPushEvents = input.pushes;
+      }
+      if (input.finish !== undefined) {
+        sessionFinishEvent = input.finish;
+      }
     },
     setTranscriptChunks(chunks) {
       transcriptChunks = chunks;
@@ -179,6 +211,10 @@ Feature: TinyASR browser speech engine for Finnish and English
     Then the Finnish and English model packs were each fetched once and transcripts match
     When the TinyASR engine recovers from an initial load failure
     Then a subsequent transcription succeeds after retry
+
+  Scenario: TinyASR engine streams live partial updates and switches Finnish to English mid-stream
+    When the TinyASR engine streams audio that switches from Finnish to English
+    Then live partial updates and the final English transcript are returned
 
   Scenario: TinyASR runtime reports native load errors cleanly
     When the TinyASR runtime handles failing WASM loaders
@@ -692,9 +728,57 @@ Feature: TinyASR browser speech engine for Finnish and English
         },
       },
       {
+        pattern: /^When the TinyASR engine streams audio that switches from Finnish to English$/,
+        run: async ({ assert, world }) => {
+          const harness = createFakeTinyAsrWasm();
+          const engine = createTinyAsrEngine({
+            cacheStorage: null,
+            fetchImpl: async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }),
+            instantiateWasm: async () => harness.exports,
+            modelBaseUrl: "https://models.test/",
+            validateWasm: () => true,
+          });
+
+          const startLang = await engine.startStream("fi");
+          assert.equal(startLang, "fi");
+
+          harness.setSessionEvents({
+            finish: '[{"type":"replace","words":[{"text":"Central"},{"text":"Station."}]}]',
+            pushes: [
+              '[{"type":"partial","open":[{"text":"Cen"}],"tail":[{"text":"tral..."}]}]',
+              '[{"type":"commit","words":[{"text":"Central"}]},{"type":"partial","open":[{"text":"Sta"}],"tail":[]}]',
+            ],
+          });
+
+          const firstUpdate = await engine.pushStream(new Float32Array(8_000).fill(0.1));
+          assert.equal(firstUpdate.language, "fi");
+          assert.equal(firstUpdate.partial, "Cen tral");
+
+          harness.setDetection({ lang: "en", prob: 0.91, rc: 1 });
+          const switchedUpdate = await engine.pushStream(new Float32Array(12_000).fill(0.2));
+          assert.equal(switchedUpdate.language, "en");
+          assert.equal(switchedUpdate.partial, "Central Sta");
+
+          const finished = await engine.finishStream();
+          assert.equal(finished.language, "en");
+          world.transcript = finished.transcript;
+
+          const emptyFinish = await engine.finishStream();
+          assert.equal(emptyFinish.transcript, "");
+          engine.cancelStream();
+          engine.dispose();
+        },
+      },
+      {
+        pattern: /^Then live partial updates and the final English transcript are returned$/,
+        run: ({ assert, world }) => {
+          assert.equal(world.transcript, "Central Station");
+        },
+      },
+      {
         pattern: /^When the TinyASR worker processes success, unavailable, and failure requests$/,
         run: async ({ world }) => {
-          const listeners: Array<(event: MessageEvent<TinyAsrWorkerTranscribeRequest>) => void> = [];
+          const listeners: Array<(event: MessageEvent<TinyAsrWorkerRequest>) => void> = [];
           const responses: TinyAsrWorkerResponse[] = [];
           const scope: TinyAsrWorkerScope = {
             addEventListener(_type, listener) {
@@ -707,7 +791,17 @@ Feature: TinyASR browser speech engine for Finnish and English
 
           let callIndex = 0;
           bindTinyAsrWorker(scope, () => ({
+            cancelStream: () => undefined,
             dispose: () => undefined,
+            async finishStream() {
+              return { language: "fi", transcript: "Kamppi" };
+            },
+            async pushStream() {
+              return { language: "fi", partial: "Kam" };
+            },
+            async startStream() {
+              return "fi";
+            },
             async transcribe() {
               callIndex += 1;
               if (callIndex === 1) {
@@ -725,7 +819,7 @@ Feature: TinyASR browser speech engine for Finnish and English
 
           const dispatch = (data: unknown) => {
             for (const listener of listeners) {
-              listener({ data } as MessageEvent<TinyAsrWorkerTranscribeRequest>);
+              listener({ data } as MessageEvent<TinyAsrWorkerRequest>);
             }
           };
 
@@ -734,7 +828,13 @@ Feature: TinyASR browser speech engine for Finnish and English
           dispatch({ id: 2, pcm: new Float32Array([0.1]), type: "transcribe" });
           dispatch({ id: 3, pcm: new Float32Array([0.1]), type: "transcribe" });
           dispatch({ id: 4, pcm: new Float32Array([0.1]), type: "transcribe" });
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          dispatch({ id: 5, type: "stream-start" });
+          dispatch({ id: 5, pcm: new Float32Array([0.1]), type: "stream-chunk" });
+          dispatch({ id: 5, type: "stream-finish" });
+          dispatch({ id: 6, type: "stream-start" });
+          dispatch({ id: 6, type: "stream-cancel" });
+          dispatch({ id: 6, pcm: new Float32Array([0.1]), type: "stream-chunk" });
+          await new Promise((resolve) => setTimeout(resolve, 10));
           world.workerResponses = responses;
         },
       },
@@ -753,6 +853,8 @@ Feature: TinyASR browser speech engine for Finnish and English
               },
               { code: "failed", error: "Could not transcribe speech", id: 3, type: "error" },
               { code: "failed", error: "network timeout", id: 4, type: "error" },
+              { id: 5, language: "fi", partial: "Kam", type: "partial" },
+              { id: 5, language: "fi", transcript: "Kamppi", type: "result" },
             ])
           );
         },
@@ -776,9 +878,14 @@ Feature: TinyASR browser speech engine for Finnish and English
           for (const required of [
             "memory",
             "tinyasr_alloc",
+            "tinyasr_clock",
             "tinyasr_dealloc",
             "tinyasr_load",
             "tinyasr_free",
+            "tinyasr_session_new",
+            "tinyasr_session_push",
+            "tinyasr_session_finish",
+            "tinyasr_session_free",
             "tinyasr_file_new",
             "tinyasr_file_push",
             "tinyasr_file_finish",

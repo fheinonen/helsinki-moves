@@ -51,6 +51,90 @@ function buildDeparturesPayload(input: {
   };
 }
 
+async function installFakeSpeechStreaming(
+  page: import("@playwright/test").Page,
+  config: {
+    error?: string;
+    language: "en" | "fi";
+    partial?: string;
+    transcript?: string;
+  }
+): Promise<void> {
+  await page.addInitScript((cfg) => {
+    class FakeAudioContext {
+      state = "running";
+      audioWorklet = {
+        async addModule() {},
+      };
+      createMediaStreamSource() {
+        return {
+          connect() {},
+          disconnect() {},
+        };
+      }
+      async close() {}
+    }
+
+    class FakeAudioWorkletNode {
+      port: { onmessage: ((event: { data: Float32Array }) => void) | null } = { onmessage: null };
+
+      constructor() {
+        window.setTimeout(() => {
+          this.port.onmessage?.({ data: new Float32Array(640).fill(0.1) });
+        }, 40);
+      }
+
+      disconnect() {}
+    }
+
+    class FakeSpeechWorker extends EventTarget {
+      postMessage(message: { id: number; type: string }) {
+        if (message.type === "stream-chunk" && cfg.partial) {
+          window.setTimeout(() => {
+            this.dispatchEvent(
+              new MessageEvent("message", {
+                data: {
+                  id: message.id,
+                  language: cfg.language,
+                  partial: cfg.partial,
+                  type: "partial",
+                },
+              })
+            );
+          }, 20);
+          return;
+        }
+        if (message.type !== "stream-finish") {
+          return;
+        }
+        window.setTimeout(() => {
+          this.dispatchEvent(
+            new MessageEvent("message", {
+              data: cfg.error
+                ? { code: "failed", error: cfg.error, id: message.id, type: "error" }
+                : {
+                    id: message.id,
+                    language: cfg.language,
+                    transcript: cfg.transcript ?? "",
+                    type: "result",
+                  },
+            })
+          );
+        }, 20);
+      }
+
+      terminate() {}
+    }
+
+    Object.defineProperty(window, "AudioContext", { configurable: true, value: FakeAudioContext });
+    Object.defineProperty(window, "AudioWorkletNode", {
+      configurable: true,
+      value: FakeAudioWorkletNode,
+    });
+    Object.defineProperty(window, "Worker", { configurable: true, value: FakeSpeechWorker });
+  }, config);
+}
+
 definePlaywrightFeature(
   test,
   `
@@ -71,6 +155,7 @@ Feature: Voice search
     When the user opens the app
     And the user starts voice search
     Then the station title is Kamppi
+    And the recognized speech text is Heard: "Kamppi"
 
   Scenario: Voice search shows transcription failure status
     Given departures are mocked for voice search
@@ -100,6 +185,7 @@ Feature: Voice search
     When the user opens the app
     And the user starts voice search
     Then the status message is Could not approximate location. Please try again.
+    And the recognized speech text is Heard: "Kamppi"
 
   Scenario: Voice search resolves a spoken line intent to the winning nearby mode
     Given line-intent departures are mocked for voice search
@@ -110,6 +196,7 @@ Feature: Voice search
     And the user starts voice search
     Then the station title is Tram 67 Stop
     And the TRAM mode button is active
+    And the recognized speech text is Heard: "67"
 
   Scenario: Voice search shows ambiguous location choices
     Given departures are mocked for voice search
@@ -119,9 +206,21 @@ Feature: Voice search
     When the user opens the app
     And the user starts voice search
     Then the status message is Multiple matches found. Choose one below.
+    And the recognized speech text is Heard: "Kamppi"
     And two voice choices are visible
     When the user chooses the second voice choice
     Then the station title is Ruoholahti
+
+  Scenario: Voice search updates recognized speech in realtime while listening
+    Given departures are mocked for voice search
+    And browser voice APIs are available
+    And live speech streaming emits Kam then Kamppi
+    And geocode resolves Kamppi
+    When the user opens the app
+    And the user starts voice search
+    Then the live recognized speech updates to Heard: "Kam" while listening
+    And the station title is Kamppi
+    And the recognized speech text is Heard: "Kamppi"
   `,
   {
     createWorld: async () => ({}),
@@ -300,15 +399,19 @@ Feature: Voice search
       {
         pattern: /^Given speech transcription returns Kamppi$/,
         run: async ({ fixtures }) => {
-          const page = fixtures.page as import("@playwright/test").Page;
-          await page.route("**/api/v1/speech-transcribe", async (route) => {
-            await route.fulfill({
-              body: JSON.stringify({
-                transcript: "Kamppi",
-              }),
-              contentType: "application/json",
-              status: 200,
-            });
+          await installFakeSpeechStreaming(fixtures.page as import("@playwright/test").Page, {
+            language: "fi",
+            transcript: "Kamppi",
+          });
+        },
+      },
+      {
+        pattern: /^Given live speech streaming emits Kam then Kamppi$/,
+        run: async ({ fixtures }) => {
+          await installFakeSpeechStreaming(fixtures.page as import("@playwright/test").Page, {
+            language: "fi",
+            partial: "Kam",
+            transcript: "Kamppi",
           });
         },
       },
@@ -316,29 +419,17 @@ Feature: Voice search
         pattern: /^Given speech transcription is unavailable$/,
         run: async ({ fixtures }) => {
           const page = fixtures.page as import("@playwright/test").Page;
-          await page.route("**/api/v1/speech-transcribe", async (route) => {
-            await route.fulfill({
-              body: JSON.stringify({
-                error: "Speech transcription is not configured",
-              }),
-              contentType: "application/json",
-              status: 503,
-            });
+          await page.addInitScript(() => {
+            Object.defineProperty(window, "Worker", { configurable: true, value: undefined });
           });
         },
       },
       {
         pattern: /^Given speech transcription returns line 67$/,
         run: async ({ fixtures }) => {
-          const page = fixtures.page as import("@playwright/test").Page;
-          await page.route("**/api/v1/speech-transcribe", async (route) => {
-            await route.fulfill({
-              body: JSON.stringify({
-                transcript: "67",
-              }),
-              contentType: "application/json",
-              status: 200,
-            });
+          await installFakeSpeechStreaming(fixtures.page as import("@playwright/test").Page, {
+            language: "en",
+            transcript: "67",
           });
         },
       },
@@ -438,15 +529,9 @@ Feature: Voice search
       {
         pattern: /^Given speech transcription fails$/,
         run: async ({ fixtures }) => {
-          const page = fixtures.page as import("@playwright/test").Page;
-          await page.route("**/api/v1/speech-transcribe", async (route) => {
-            await route.fulfill({
-              body: JSON.stringify({
-                error: "Could not transcribe speech",
-              }),
-              contentType: "application/json",
-              status: 502,
-            });
+          await installFakeSpeechStreaming(fixtures.page as import("@playwright/test").Page, {
+            error: "Could not transcribe speech",
+            language: "fi",
           });
         },
       },
@@ -599,6 +684,30 @@ Feature: Voice search
             return element?.textContent === "Ruoholahti";
           });
           assert.equal(await page.locator("[data-station-title]").textContent(), "Ruoholahti");
+        },
+      },
+      {
+        pattern: /^Then the recognized speech text is (.+)$/,
+        run: async ({ args, assert, fixtures }) => {
+          const page = fixtures.page as import("@playwright/test").Page;
+          const expected = args[0] ?? "";
+          await page.waitForFunction((text) => {
+            const element = document.querySelector("[data-voice-query]");
+            return element?.textContent === text;
+          }, expected);
+          assert.equal(await page.locator("[data-voice-query]").textContent(), expected);
+        },
+      },
+      {
+        pattern: /^Then the live recognized speech updates to (.+) while listening$/,
+        run: async ({ args, assert, fixtures }) => {
+          const page = fixtures.page as import("@playwright/test").Page;
+          const expected = args[0] ?? "";
+          await page.waitForFunction((text) => {
+            const element = document.querySelector("[data-voice-query]");
+            return element?.textContent === text && element.classList.contains("is-live");
+          }, expected);
+          assert.equal(await page.locator("[data-voice-query]").textContent(), expected);
         },
       },
     ],

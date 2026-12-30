@@ -3,11 +3,7 @@ import { parse } from "@babel/parser";
 
 export const DEFAULT_MAX_CYCLOMATIC_COMPLEXITY = 15;
 
-const SECRET_NAMES = new Set([
-  "DIGITRANSIT_API_KEY",
-  "SPEECH_TRANSCRIBE_API_KEY",
-  "OPENAI_API_KEY",
-]);
+const SECRET_NAMES = new Set(["DIGITRANSIT_API_KEY"]);
 
 const FUNCTION_TYPES = new Set([
   "FunctionDeclaration",

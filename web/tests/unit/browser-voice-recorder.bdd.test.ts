@@ -94,6 +94,10 @@ Feature: Browser voice recorder
     Given the browser voice recorder delivers audio shortly after stop
     When the browser voice recorder captures audio
     Then the captured audio has content
+
+  Scenario: Browser voice recorder streams live 16 kHz PCM chunks via AudioWorklet and cleans up
+    When the browser voice recorder captures audio with an AudioWorklet PCM tap
+    Then live PCM chunks were forwarded and the audio context was closed
   `,
   {
     createWorld: () => ({}),
@@ -565,6 +569,100 @@ Feature: Browser voice recorder
             getConstraintIdeal(getAudioConstraints(world).autoGainControl),
             args[0] === "true"
           );
+        },
+      },
+      {
+        pattern: /^When the browser voice recorder captures audio with an AudioWorklet PCM tap$/,
+        run: async ({ assert, world }) => {
+          let closedCount = 0;
+          let resumedCount = 0;
+          const receivedChunks: Float32Array[] = [];
+
+          class FakeAudioContext {
+            state = "suspended";
+            audioWorklet = {
+              async addModule(url: string) {
+                assert.equal(url, "/worklets/pcm16k-processor.js");
+              },
+            };
+            createMediaStreamSource() {
+              return {
+                connect() {},
+                disconnect() {},
+              };
+            }
+            async resume() {
+              resumedCount += 1;
+              this.state = "running";
+            }
+            async close() {
+              closedCount += 1;
+            }
+          }
+
+          class FakeAudioWorkletNode {
+            port: { onmessage: ((event: MessageEvent<unknown>) => void) | null } = {
+              onmessage: null,
+            };
+            constructor() {
+              queueMicrotask(() => {
+                this.port.onmessage?.({
+                  data: new Float32Array([0.25, -0.25]),
+                } as MessageEvent<unknown>);
+              });
+            }
+            disconnect() {}
+          }
+
+          class FakeMediaRecorder extends EventTarget {
+            static isTypeSupported() {
+              return true;
+            }
+            mimeType = "audio/webm";
+            state = "inactive";
+            start() {
+              this.state = "recording";
+            }
+            requestData() {
+              const event = new Event("dataavailable") as Event & { data?: Blob };
+              event.data = new Blob(["voice"], { type: "audio/webm" });
+              this.dispatchEvent(event);
+            }
+            stop() {
+              this.requestData();
+              this.state = "inactive";
+              this.dispatchEvent(new Event("stop"));
+            }
+          }
+
+          const recorder = createBrowserVoiceRecorder({
+            AudioContextCtor: FakeAudioContext as unknown as typeof AudioContext,
+            AudioWorkletNodeCtor: FakeAudioWorkletNode as unknown as typeof AudioWorkletNode,
+            captureDurationMs: 20,
+            MediaRecorderCtor: FakeMediaRecorder as unknown as typeof MediaRecorder,
+            mediaDevices: {
+              async getUserMedia() {
+                return {
+                  getTracks: () => [{ stop() {} }],
+                } as unknown as MediaStream;
+              },
+            },
+          });
+
+          world.result = await recorder.capture({
+            onAudioChunk(chunk) {
+              receivedChunks.push(chunk);
+            },
+          });
+          assert.equal(resumedCount, 1);
+          assert.equal(receivedChunks.length, 1);
+          assert.equal(closedCount, 1);
+        },
+      },
+      {
+        pattern: /^Then live PCM chunks were forwarded and the audio context was closed$/,
+        run: ({ assert, world }) => {
+          assert.equal(Boolean(world.result?.content), true);
         },
       },
     ],

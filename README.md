@@ -54,7 +54,7 @@ From `web/`:
 
 `npm run dev` starts the Vite client at `http://127.0.0.1:4173` unless `HOST` or `PORT` is set. `npm run preview` serves the built client at `http://127.0.0.1:4173`. `vercel dev` serves the API routes.
 
-Voice search also needs `SPEECH_TRANSCRIBE_API_KEY` and `SPEECH_TRANSCRIBE_MODEL`. `npm run env:check` treats `DIGITRANSIT_API_KEY`, `SPEECH_TRANSCRIBE_API_KEY`, and `SPEECH_TRANSCRIBE_MODEL` as required. `.env.example` sets `SPEECH_TRANSCRIBE_API_URL` and `SPEECH_TRANSCRIBE_LANGUAGE` too. When `SPEECH_TRANSCRIBE_API_URL` is unset, the server calls `https://api.openai.com/v1/audio/transcriptions`. When `SPEECH_TRANSCRIBE_LANGUAGE` is unset, the server uses `fi`. `OPENAI_API_KEY` is a speech auth fallback when `SPEECH_TRANSCRIBE_API_KEY` is empty. `.env.example` omits `OPENAI_API_KEY`.
+Voice search runs locally in the browser via TinyASR WebAssembly (supporting Finnish and English, with models fetched from Hugging Face on first use and cached in browser Cache Storage), so no speech API key is required. `npm run env:check` treats `DIGITRANSIT_API_KEY` as required.
 
 `web/package.json` sets the Node.js runtime to `26.x`.
 
@@ -79,7 +79,7 @@ Vercel serves the built client from `dist/` and the API entrypoints from `web/ap
 - Live transfers query `/api/v1/transfers` within 350 metres of the pinned exit stop every 15 seconds and re-evaluate margins immediately on every 5-second Ride update. Margins use a fast distance estimate plus buffer for the drawer list and a cached `/api/v1/walk` route plus 45-second station buffer for the pinned Live Transfer Watch (`>= 2m` spare is make-it, `0–2m` is tight, `< 0` is missed). The Transfers drawer omits departures missed by more than 5 minutes, and changing or clearing the exit stop clears any watched transfer.
 - Trips to one destination share a color, and a different destination uses a different color. The destination name stays on the row. The color stays when the board refreshes or a line or destination filter is applied.
 - The colors stay distinct across protanopia, protanomaly, deuteranopia, deuteranomaly, and normal vision. They separate by blue against yellow and by lightness, and each stays readable on the dark board. A departure's color is chosen from that same set so it stays apart, in color and hue, from the row above it and the row below it. Wait keeps its own color book isolated from Ride and Transfers, and every board of up to 22 destinations keeps its destinations uniquely colored even after switching modes or stops.
-- Voice search posts audio to `POST /api/v1/speech-transcribe`, then geocodes the transcript.
+- Voice search transcribes recorded audio on-device in a TinyASR WebAssembly worker (supporting Finnish and English via TinyLID), then geocodes the transcript.
 
 ## Run checks
 
@@ -121,7 +121,6 @@ The running app is the TypeScript client and Hono API in `web/`.
 - `GET /api/v1/vehicle-span` requires `stopId` and `tripId`. It returns one event for that departure: the span from the vehicle to the stop, or the stop while the vehicle is still missing.
 - `GET /api/v1/map-tile` returns one street-map tile. The browser sends `z`, `x`, and `y`.
 - `POST /api/v1/client-error` validates and sanitizes the JSON body, then returns `{ "accepted": true }` with status 202.
-- `POST /api/v1/speech-transcribe` returns a transcript when speech env is set. It returns status 503 when the speech service is not configured.
 
 ## CLI
 

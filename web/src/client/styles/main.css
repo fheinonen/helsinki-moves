@@ -573,12 +573,26 @@ button {
   text-transform: none;
 }
 
+.app-shell__voice-query {
+  margin: 0;
+  padding: 0.75rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+
+.app-shell__voice-query.is-live {
+  font-style: italic;
+  opacity: 0.86;
+}
+
 .app-shell__voice-choices {
   display: grid;
   gap: 0.6rem;
   padding: 0.85rem 0 0;
 }
 
+.app-shell__voice-query:empty,
 .app-shell__voice-choices:empty,
 .app-shell__status:empty,
 .app-shell__footer:empty {

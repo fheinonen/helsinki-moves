@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import { registerClientErrorRoute } from "./routes/client-error.js";
 import { registerDeparturesRoute } from "./routes/departures.js";
 import { registerGeocodeRoute } from "./routes/geocode.js";
-import { registerSpeechTranscribeRoute } from "./routes/speech-transcribe.js";
 import { registerMapTileRoute } from "./routes/map-tile.js";
 import { registerRideRoute } from "./routes/ride.js";
 import { registerTransfersRoute } from "./routes/transfers.js";
@@ -11,7 +10,6 @@ import { registerWalkRoute } from "./routes/walk.js";
 import { createDigitransitService } from "./services/digitransit/client.js";
 import type { DigitransitService } from "./services/digitransit/types.js";
 import type { GeocodeService } from "./services/geocode/geocode-service.js";
-import type { SpeechTranscriptionService } from "./services/voice/transcribe-service.js";
 import type { ClientErrorPayload } from "../shared/contracts/client-error-contract.js";
 
 interface AppOptions {
@@ -23,7 +21,6 @@ interface AppOptions {
   getApiKey?: () => string | undefined;
   liveVehicleFetch?: typeof fetch;
   mapTileFetch?: typeof fetch;
-  speechTranscriptionService?: SpeechTranscriptionService | null;
   vehicleSpanSleep?: (ms: number) => Promise<void>;
 }
 
@@ -58,9 +55,6 @@ export function createApp(options: AppOptions = {}): Hono {
   registerGeocodeRoute(app, {
     digitransitService,
     geocodeService: options.geocodeService,
-  });
-  registerSpeechTranscribeRoute(app, {
-    speechTranscriptionService: options.speechTranscriptionService,
   });
   registerRideRoute(app, {
     digitransitService,

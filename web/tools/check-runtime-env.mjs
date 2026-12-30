@@ -1,17 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const REQUIRED_RELEASE_ENV_VARS = [
-  "DIGITRANSIT_API_KEY",
-  "SPEECH_TRANSCRIBE_API_KEY",
-  "SPEECH_TRANSCRIBE_MODEL",
-];
+const REQUIRED_RELEASE_ENV_VARS = ["DIGITRANSIT_API_KEY"];
 
-const OPTIONAL_RELEASE_ENV_VARS = [
-  "SPEECH_TRANSCRIBE_API_URL",
-  "SPEECH_TRANSCRIBE_LANGUAGE",
-  "OPENAI_API_KEY",
-];
+const OPTIONAL_RELEASE_ENV_VARS = [];
 
 function hasValue(value) {
   return String(value || "").trim().length > 0;

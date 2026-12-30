@@ -24,9 +24,16 @@ const DEFAULT_PREFERRED_MIME_TYPES = [
   "audio/ogg",
 ];
 
-export interface VoiceRecorder {
-  capture(): Promise<SpeechTranscribeRequest>;
+export interface VoiceCaptureOptions {
+  onAudioChunk?: (pcm16k: Float32Array) => void;
 }
+
+export interface VoiceRecorder {
+  capture(options?: VoiceCaptureOptions): Promise<SpeechTranscribeRequest>;
+}
+
+const DEFAULT_PCM_WORKLET_URL = "/worklets/pcm16k-processor.js";
+const DEFAULT_PCM_PROCESSOR_NAME = "pcm16k-processor";
 
 type TimeoutHandle = ReturnType<typeof setTimeout>;
 
@@ -40,6 +47,8 @@ function cancelTimer(timeoutId: TimeoutHandle): void {
 }
 
 interface CreateBrowserVoiceRecorderOptions {
+  AudioContextCtor?: typeof AudioContext | null;
+  AudioWorkletNodeCtor?: typeof AudioWorkletNode | null;
   captureDurationMs?: number;
   clearTimeoutImpl?: (timeoutId: TimeoutHandle) => void;
   fileName?: string;
@@ -47,6 +56,7 @@ interface CreateBrowserVoiceRecorderOptions {
   mediaDevices?: {
     getUserMedia(constraints: MediaStreamConstraints): Promise<MediaStream>;
   } | null;
+  pcmWorkletUrl?: string;
   preferredMimeTypes?: string[];
   setTimeoutImpl?: (callback: () => void, delay: number) => TimeoutHandle;
 }
@@ -60,6 +70,83 @@ function stopMediaStream(stream: MediaStream | null): void {
       // Ignore track cleanup failures.
     }
   }
+}
+
+function resolveDefaultAudioContextCtor(): typeof AudioContext | null {
+  return typeof AudioContext === "function" ? AudioContext : null;
+}
+
+function resolveDefaultAudioWorkletNodeCtor(): typeof AudioWorkletNode | null {
+  return typeof AudioWorkletNode === "function" ? AudioWorkletNode : null;
+}
+
+function attachPcmAudioTap(input: {
+  AudioContextCtor: typeof AudioContext | null;
+  AudioWorkletNodeCtor: typeof AudioWorkletNode | null;
+  isSettled: () => boolean;
+  onAudioChunk: (pcm16k: Float32Array) => void;
+  stream: MediaStream;
+  workletUrl: string;
+}): () => void {
+  const { AudioContextCtor, AudioWorkletNodeCtor, isSettled, onAudioChunk, stream, workletUrl } =
+    input;
+  if (!AudioContextCtor || !AudioWorkletNodeCtor) {
+    return () => undefined;
+  }
+
+  let context: AudioContext | null = null;
+  let source: MediaStreamAudioSourceNode | null = null;
+  let workletNode: AudioWorkletNode | null = null;
+  let closed = false;
+
+  const stop = () => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    try {
+      source?.disconnect();
+      workletNode?.disconnect();
+    } catch {
+      // Ignore disconnect errors during cleanup.
+    }
+    if (context && typeof context.close === "function") {
+      void context.close().catch(() => undefined);
+    }
+  };
+
+  void (async () => {
+    try {
+      const ctx = new AudioContextCtor();
+      context = ctx;
+      if (closed || isSettled() || !ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== "function") {
+        stop();
+        return;
+      }
+      await ctx.audioWorklet.addModule(workletUrl);
+      if (closed || isSettled()) {
+        stop();
+        return;
+      }
+      const mediaSource = ctx.createMediaStreamSource(stream);
+      const node = new AudioWorkletNodeCtor(ctx, DEFAULT_PCM_PROCESSOR_NAME);
+      source = mediaSource;
+      workletNode = node;
+      node.port.onmessage = (event: MessageEvent<unknown>) => {
+        if (!closed && !isSettled() && event.data instanceof Float32Array) {
+          onAudioChunk(event.data);
+        }
+      };
+      mediaSource.connect(node);
+      if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+        await ctx.resume();
+      }
+    } catch {
+      stop();
+    }
+  })();
+
+  return stop;
 }
 
 async function blobToBase64(blob: Blob): Promise<string> {
@@ -145,17 +232,20 @@ export function createBrowserVoiceRecorder(
   options: CreateBrowserVoiceRecorderOptions
 ): VoiceRecorder {
   const {
+    AudioContextCtor,
+    AudioWorkletNodeCtor,
     captureDurationMs = DEFAULT_CAPTURE_DURATION_MS,
     clearTimeoutImpl = cancelTimer,
     fileName,
     MediaRecorderCtor,
     mediaDevices,
+    pcmWorkletUrl = DEFAULT_PCM_WORKLET_URL,
     preferredMimeTypes = DEFAULT_PREFERRED_MIME_TYPES,
     setTimeoutImpl = scheduleTimer,
   } = options;
 
   return {
-    async capture() {
+    async capture(captureOptions) {
       if (!MediaRecorderCtor || typeof mediaDevices?.getUserMedia !== "function") {
         throw createVoiceError("voice_unsupported", "Voice recording is unavailable.");
       }
@@ -174,12 +264,27 @@ export function createBrowserVoiceRecorder(
         let settled = false;
         const mimeType = getSupportedMimeType(MediaRecorderCtor, preferredMimeTypes) || DEFAULT_MIME_TYPE;
         let postStopFinalizeTimeoutId: TimeoutHandle | null = null;
+        const stopPcmTap = captureOptions?.onAudioChunk
+          ? attachPcmAudioTap({
+              AudioContextCtor:
+                AudioContextCtor === undefined ? resolveDefaultAudioContextCtor() : AudioContextCtor,
+              AudioWorkletNodeCtor:
+                AudioWorkletNodeCtor === undefined
+                  ? resolveDefaultAudioWorkletNodeCtor()
+                  : AudioWorkletNodeCtor,
+              isSettled: () => settled,
+              onAudioChunk: captureOptions.onAudioChunk,
+              stream: microphoneStream,
+              workletUrl: pcmWorkletUrl,
+            })
+          : () => undefined;
 
         const cleanup = () => {
           clearTimeoutImpl(stopTimeoutId);
           if (postStopFinalizeTimeoutId !== null) {
             clearTimeoutImpl(postStopFinalizeTimeoutId);
           }
+          stopPcmTap();
           stopMediaStream(microphoneStream);
         };
 

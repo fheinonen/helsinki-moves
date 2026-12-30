@@ -1,5 +1,4 @@
 import type { GeocodeLocation, GeocodeSuccessResponse } from "./geocode-contract.js";
-import type { SpeechTranscribeSuccessResponse } from "./speech-contract.js";
 import { isMode } from "../domain/mode.js";
 import type { RideSnapshot, RideStop } from "../domain/ride.js";
 import type { TransferOption, TransfersResponse } from "../domain/transfer.js";
@@ -124,15 +123,6 @@ export function parseTransfersResponse(value: unknown): TransfersResponse | null
     mode: value.mode,
     options: value.options,
   };
-}
-
-export function parseSpeechTranscribeSuccessResponse(
-  value: unknown,
-): SpeechTranscribeSuccessResponse | null {
-  if (!isRecord(value) || typeof value.transcript !== "string") {
-    return null;
-  }
-  return { transcript: value.transcript };
 }
 
 function isVehicleSpanFrame(value: unknown): value is VehicleSpanFrame {

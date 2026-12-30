@@ -3,36 +3,95 @@ import { defineFeature } from "@tests/helpers/bdd-runner";
 import {
   createBrowserSpeechTranscribeClient,
   type SpeechTranscribeClient,
+  type TinyAsrWorkerLike,
 } from "@client/services/speech-transcribe-client";
+import type {
+  TinyAsrWorkerResponse,
+  TinyAsrWorkerTranscribeRequest,
+} from "@client/services/tinyasr-worker";
 import { getVoiceErrorCode } from "@client/features/voice/voice-errors";
-
-interface FetchCall {
-  init?: RequestInit;
-  url: string;
-}
 
 interface World {
   client?: SpeechTranscribeClient;
   errorCode?: string;
   errorMessage?: string;
-  fetchCalls?: FetchCall[];
-  responsePayload?: { error?: string; transcript?: string };
-  responseStatus?: number;
+  postedMessages?: TinyAsrWorkerTranscribeRequest[];
+  terminatedCount?: number;
   transcript?: string;
 }
 
-function createClient(world: World): SpeechTranscribeClient {
-  const fetchCalls: FetchCall[] = [];
-  world.fetchCalls = fetchCalls;
+class FakeTinyAsrWorker implements TinyAsrWorkerLike {
+  private readonly errorListeners: Array<(event: Event) => void> = [];
+  private readonly messageListeners: Array<(event: MessageEvent<TinyAsrWorkerResponse>) => void> =
+    [];
+
+  constructor(
+    private readonly onPost: (
+      message: TinyAsrWorkerTranscribeRequest,
+      emit: (response: TinyAsrWorkerResponse) => void,
+      emitCrash: () => void
+    ) => void,
+    private readonly onTerminate: () => void
+  ) {}
+
+  addEventListener(
+    type: "error" | "message",
+    listener:
+      | ((event: Event) => void)
+      | ((event: MessageEvent<TinyAsrWorkerResponse>) => void)
+  ): void {
+    if (type === "error") {
+      this.errorListeners.push(listener as (event: Event) => void);
+      return;
+    }
+    this.messageListeners.push(listener as (event: MessageEvent<TinyAsrWorkerResponse>) => void);
+  }
+
+  postMessage(message: TinyAsrWorkerTranscribeRequest): void {
+    this.onPost(
+      message,
+      (response) => {
+        for (const listener of this.messageListeners) {
+          listener({ data: response } as MessageEvent<TinyAsrWorkerResponse>);
+        }
+      },
+      () => {
+        for (const listener of this.errorListeners) {
+          listener(new Event("error"));
+        }
+      }
+    );
+  }
+
+  terminate(): void {
+    this.onTerminate();
+  }
+}
+
+function createWorkerClient(
+  world: World,
+  onPost: (
+    message: TinyAsrWorkerTranscribeRequest,
+    emit: (response: TinyAsrWorkerResponse) => void,
+    emitCrash: () => void
+  ) => void
+): SpeechTranscribeClient {
+  world.postedMessages = [];
+  world.terminatedCount = 0;
+
   return createBrowserSpeechTranscribeClient({
-    fetchImpl: async (url, init) => {
-      fetchCalls.push({ init, url: String(url) });
-      return {
-        json: async () => world.responsePayload,
-        ok: (world.responseStatus || 200) < 400,
-        status: world.responseStatus || 200,
-      } as Response;
-    },
+    createWorker: () =>
+      new FakeTinyAsrWorker(
+        (message, emit, emitCrash) => {
+          world.postedMessages?.push(message);
+          onPost(message, emit, emitCrash);
+        },
+        () => {
+          world.terminatedCount = (world.terminatedCount ?? 0) + 1;
+        }
+      ),
+    decodeAudio: async () => new Float32Array([0.1, -0.1, 0.2, -0.2]),
+    WebAssemblyRef: {},
   });
 }
 
@@ -41,47 +100,176 @@ defineFeature<World>(
   `
 Feature: Browser speech transcribe client
 
-  Scenario: Successful speech transcription returns the transcript
-    Given the browser speech transcribe client has a successful transcript Kamppi
+  Scenario: Successful TinyASR transcription returns the transcript
+    Given the browser speech transcribe client resolves transcript Kamppi
     When speech is transcribed from encoded audio
     Then the transcript equals Kamppi
-    And the speech transcribe request uses JSON POST
+    And one PCM transcription message was sent to the worker
 
-  Scenario: Unsupported speech transcription statuses map to voice unsupported
-    Given the browser speech transcribe client has a 503 error response with message Not configured
+  Scenario: Missing WebAssembly support maps to voice unsupported
+    Given the browser speech transcribe client lacks WebAssembly support
     When speech is transcribed from encoded audio
     Then the speech transcribe error code is voice_unsupported
     And the speech transcribe error message is Voice recognition is unavailable right now.
 
-  Scenario: No speech errors map to voice no speech
-    Given the browser speech transcribe client has a 422 error response with message No speech detected from audio
+  Scenario: Missing Worker support maps to voice unsupported
+    Given the browser speech transcribe client lacks Worker support
+    When speech is transcribed from encoded audio
+    Then the speech transcribe error code is voice_unsupported
+    And the speech transcribe error message is Voice recognition is unavailable right now.
+
+  Scenario: Worker unavailability errors map to voice unsupported
+    Given the browser speech transcribe client returns a worker unavailable error
+    When speech is transcribed from encoded audio
+    Then the speech transcribe error code is voice_unsupported
+    And the speech transcribe error message is Voice recognition is unavailable right now.
+
+  Scenario: Empty transcripts map to voice no speech
+    Given the browser speech transcribe client resolves an empty transcript
     When speech is transcribed from encoded audio
     Then the speech transcribe error code is voice_no_speech
     And the speech transcribe error message is No speech detected.
 
-  Scenario: Other speech transcription failures map to voice not understood
-    Given the browser speech transcribe client has a 500 error response with message Could not parse utterance
+  Scenario: Worker transcription failures map to voice not understood
+    Given the browser speech transcribe client fails with message Could not load model
     When speech is transcribed from encoded audio
     Then the speech transcribe error code is voice_not_understood
-    And the speech transcribe error message is Could not parse utterance
+    And the speech transcribe error message is Could not load model
+
+  Scenario: Worker runtime crashes reset the worker and fail cleanly
+    Given the browser speech transcribe client crashes in the worker
+    When speech is transcribed from encoded audio
+    Then the speech transcribe error code is voice_not_understood
+    And the speech transcribe error message is Could not transcribe speech
+    And the worker was terminated once
+
+  Scenario: Empty decoded PCM maps to voice no speech
+    Given the browser speech transcribe client decodes empty audio
+    When speech is transcribed from encoded audio
+    Then the speech transcribe error code is voice_no_speech
+    And the speech transcribe error message is No speech detected.
+
+  Scenario: Unexpected audio decode failures map to voice not understood
+    Given the browser speech transcribe client fails while decoding audio
+    When speech is transcribed from encoded audio
+    Then the speech transcribe error code is voice_not_understood
+    And the speech transcribe error message is Could not transcribe speech
+
+  Scenario: Reusing the worker handles repeated calls and no-speech worker errors
+    Given the browser speech transcribe client reuses a worker across calls
+    When speech is transcribed twice with a no-speech worker error on the second call
+    Then the first transcript equals Pasila and the second error code is voice_no_speech
   `,
   {
     createWorld: () => ({}),
     stepDefinitions: [
       {
-        pattern: /^Given the browser speech transcribe client has a successful transcript (.+)$/,
+        pattern: /^Given the browser speech transcribe client resolves transcript (.+)$/,
         run: ({ args, world }) => {
-          world.responsePayload = { transcript: args[0] };
-          world.responseStatus = 200;
-          world.client = createClient(world);
+          world.client = createWorkerClient(world, (message, emit) => {
+            emit({
+              id: message.id,
+              language: "fi",
+              transcript: args[0] ?? "",
+              type: "result",
+            });
+          });
         },
       },
       {
-        pattern: /^Given the browser speech transcribe client has a (\d+) error response with message (.+)$/,
+        pattern: /^Given the browser speech transcribe client lacks WebAssembly support$/,
+        run: ({ world }) => {
+          world.client = createBrowserSpeechTranscribeClient({
+            decodeAudio: async () => new Float32Array([0.1]),
+            WebAssemblyRef: null,
+          });
+        },
+      },
+      {
+        pattern: /^Given the browser speech transcribe client lacks Worker support$/,
+        run: ({ world }) => {
+          world.client = createBrowserSpeechTranscribeClient({
+            decodeAudio: async () => new Float32Array([0.1]),
+            WebAssemblyRef: {},
+            WorkerCtor: null,
+          });
+        },
+      },
+      {
+        pattern: /^Given the browser speech transcribe client returns a worker unavailable error$/,
+        run: ({ world }) => {
+          world.client = createWorkerClient(world, (message, emit) => {
+            emit({
+              code: "unavailable",
+              error: "WebAssembly is unavailable",
+              id: message.id,
+              type: "error",
+            });
+          });
+        },
+      },
+      {
+        pattern: /^Given the browser speech transcribe client resolves an empty transcript$/,
+        run: ({ world }) => {
+          world.client = createWorkerClient(world, (message, emit) => {
+            emit({
+              id: message.id,
+              language: "fi",
+              transcript: "   ",
+              type: "result",
+            });
+          });
+        },
+      },
+      {
+        pattern: /^Given the browser speech transcribe client fails with message (.+)$/,
         run: ({ args, world }) => {
-          world.responsePayload = { error: args[1] };
-          world.responseStatus = Number(args[0]);
-          world.client = createClient(world);
+          world.client = createWorkerClient(world, (message, emit) => {
+            emit({
+              code: "failed",
+              error: args[0] ?? "",
+              id: message.id,
+              type: "error",
+            });
+          });
+        },
+      },
+      {
+        pattern: /^Given the browser speech transcribe client crashes in the worker$/,
+        run: ({ world }) => {
+          world.client = createWorkerClient(world, (_message, _emit, emitCrash) => {
+            emitCrash();
+          });
+        },
+      },
+      {
+        pattern: /^Given the browser speech transcribe client decodes empty audio$/,
+        run: ({ world }) => {
+          world.client = createBrowserSpeechTranscribeClient({
+            createWorker: () =>
+              new FakeTinyAsrWorker(
+                () => undefined,
+                () => undefined
+              ),
+            decodeAudio: async () => new Float32Array(0),
+            WebAssemblyRef: {},
+          });
+        },
+      },
+      {
+        pattern: /^Given the browser speech transcribe client fails while decoding audio$/,
+        run: ({ world }) => {
+          world.client = createBrowserSpeechTranscribeClient({
+            createWorker: () =>
+              new FakeTinyAsrWorker(
+                () => undefined,
+                () => undefined
+              ),
+            decodeAudio: async () => {
+              throw new Error("corrupt opus stream");
+            },
+            WebAssemblyRef: {},
+          });
         },
       },
       {
@@ -109,14 +297,11 @@ Feature: Browser speech transcribe client
         },
       },
       {
-        pattern: /^Then the speech transcribe request uses JSON POST$/,
+        pattern: /^Then one PCM transcription message was sent to the worker$/,
         run: ({ assert, world }) => {
-          assert.equal(world.fetchCalls?.[0]?.url, "/api/v1/speech-transcribe");
-          assert.equal(world.fetchCalls?.[0]?.init?.method, "POST");
-          assert.equal(
-            (world.fetchCalls?.[0]?.init?.headers as Record<string, string>)?.["content-type"],
-            "application/json"
-          );
+          assert.equal(world.postedMessages?.length, 1);
+          assert.equal(world.postedMessages?.[0]?.type, "transcribe");
+          assert.equal(world.postedMessages?.[0]?.pcm instanceof Float32Array, true);
         },
       },
       {
@@ -129,6 +314,57 @@ Feature: Browser speech transcribe client
         pattern: /^Then the speech transcribe error message is (.+)$/,
         run: ({ args, assert, world }) => {
           assert.equal(world.errorMessage, args[0]);
+        },
+      },
+      {
+        pattern: /^Then the worker was terminated once$/,
+        run: ({ assert, world }) => {
+          assert.equal(world.terminatedCount, 1);
+        },
+      },
+      {
+        pattern: /^Given the browser speech transcribe client reuses a worker across calls$/,
+        run: ({ world }) => {
+          let callCount = 0;
+          world.client = createWorkerClient(world, (message, emit) => {
+            callCount += 1;
+            emit({ id: 9999, language: "fi", transcript: "ignored", type: "result" });
+            if (callCount === 1) {
+              emit({ id: message.id, language: "fi", transcript: "Pasila", type: "result" });
+              return;
+            }
+            emit({
+              code: "failed",
+              error: "No speech found in clip",
+              id: message.id,
+              type: "error",
+            });
+          });
+        },
+      },
+      {
+        pattern: /^When speech is transcribed twice with a no-speech worker error on the second call$/,
+        run: async ({ world }) => {
+          if (!world.client) {
+            throw new Error("Expected speech client");
+          }
+          world.transcript = await world.client.transcribe({
+            content: "ZmFrZS1hdWRpby1ieXRlcw==",
+          });
+          try {
+            await world.client.transcribe({
+              content: "ZmFrZS1hdWRpby1ieXRlcw==",
+            });
+          } catch (error) {
+            world.errorCode = getVoiceErrorCode(error);
+          }
+        },
+      },
+      {
+        pattern: /^Then the first transcript equals Pasila and the second error code is voice_no_speech$/,
+        run: ({ assert, world }) => {
+          assert.equal(world.transcript, "Pasila");
+          assert.equal(world.errorCode, "voice_no_speech");
         },
       },
     ],

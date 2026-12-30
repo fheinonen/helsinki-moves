@@ -59,7 +59,7 @@ function createLazySpeechTranscribeClient(): SpeechTranscribeClient {
     async transcribe(recording) {
       if (!inner) {
         const mod = await loadVoiceFeature();
-        inner = mod.createBrowserSpeechTranscribeClient({ fetchImpl: boundFetch });
+        inner = mod.createBrowserSpeechTranscribeClient();
       }
       return inner.transcribe(recording);
     },

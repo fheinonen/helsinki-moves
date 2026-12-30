@@ -9,7 +9,6 @@ import {
   parseGeocodeSuccessResponse,
   parseLaterDeparturesResponse,
   parseRideSnapshot,
-  parseSpeechTranscribeSuccessResponse,
   parseTransfersResponse,
   parseVehicleSpanEvent,
 } from "@shared/contracts/response-parsers";
@@ -206,7 +205,6 @@ Feature: Property-based and fuzz invariants across parsers and domain logic
               parseGeocodeSuccessResponse(value);
               parseRideSnapshot(value);
               parseTransfersResponse(value);
-              parseSpeechTranscribeSuccessResponse(value);
               parseVehicleSpanEvent(value);
               return true;
             }),

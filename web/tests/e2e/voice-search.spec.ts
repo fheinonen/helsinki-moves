@@ -301,14 +301,32 @@ Feature: Voice search
         pattern: /^Given speech transcription returns Kamppi$/,
         run: async ({ fixtures }) => {
           const page = fixtures.page as import("@playwright/test").Page;
-          await page.route("**/api/v1/speech-transcribe", async (route) => {
-            await route.fulfill({
-              body: JSON.stringify({
-                transcript: "Kamppi",
-              }),
-              contentType: "application/json",
-              status: 200,
-            });
+          await page.addInitScript(() => {
+            class FakeAudioContext {
+              async decodeAudioData() {
+                return {
+                  duration: 0.25,
+                  getChannelData: () => new Float32Array(4000).fill(0.1),
+                  numberOfChannels: 1,
+                  sampleRate: 16000,
+                };
+              }
+              async close() {}
+            }
+            class FakeWorker extends EventTarget {
+              postMessage(message: { id: number }) {
+                queueMicrotask(() => {
+                  this.dispatchEvent(
+                    new MessageEvent("message", {
+                      data: { id: message.id, language: "fi", transcript: "Kamppi", type: "result" },
+                    })
+                  );
+                });
+              }
+              terminate() {}
+            }
+            Object.defineProperty(window, "AudioContext", { configurable: true, value: FakeAudioContext });
+            Object.defineProperty(window, "Worker", { configurable: true, value: FakeWorker });
           });
         },
       },
@@ -316,14 +334,8 @@ Feature: Voice search
         pattern: /^Given speech transcription is unavailable$/,
         run: async ({ fixtures }) => {
           const page = fixtures.page as import("@playwright/test").Page;
-          await page.route("**/api/v1/speech-transcribe", async (route) => {
-            await route.fulfill({
-              body: JSON.stringify({
-                error: "Speech transcription is not configured",
-              }),
-              contentType: "application/json",
-              status: 503,
-            });
+          await page.addInitScript(() => {
+            Object.defineProperty(window, "Worker", { configurable: true, value: undefined });
           });
         },
       },
@@ -331,14 +343,32 @@ Feature: Voice search
         pattern: /^Given speech transcription returns line 67$/,
         run: async ({ fixtures }) => {
           const page = fixtures.page as import("@playwright/test").Page;
-          await page.route("**/api/v1/speech-transcribe", async (route) => {
-            await route.fulfill({
-              body: JSON.stringify({
-                transcript: "67",
-              }),
-              contentType: "application/json",
-              status: 200,
-            });
+          await page.addInitScript(() => {
+            class FakeAudioContext {
+              async decodeAudioData() {
+                return {
+                  duration: 0.25,
+                  getChannelData: () => new Float32Array(4000).fill(0.1),
+                  numberOfChannels: 1,
+                  sampleRate: 16000,
+                };
+              }
+              async close() {}
+            }
+            class FakeWorker extends EventTarget {
+              postMessage(message: { id: number }) {
+                queueMicrotask(() => {
+                  this.dispatchEvent(
+                    new MessageEvent("message", {
+                      data: { id: message.id, language: "en", transcript: "67", type: "result" },
+                    })
+                  );
+                });
+              }
+              terminate() {}
+            }
+            Object.defineProperty(window, "AudioContext", { configurable: true, value: FakeAudioContext });
+            Object.defineProperty(window, "Worker", { configurable: true, value: FakeWorker });
           });
         },
       },
@@ -439,14 +469,37 @@ Feature: Voice search
         pattern: /^Given speech transcription fails$/,
         run: async ({ fixtures }) => {
           const page = fixtures.page as import("@playwright/test").Page;
-          await page.route("**/api/v1/speech-transcribe", async (route) => {
-            await route.fulfill({
-              body: JSON.stringify({
-                error: "Could not transcribe speech",
-              }),
-              contentType: "application/json",
-              status: 502,
-            });
+          await page.addInitScript(() => {
+            class FakeAudioContext {
+              async decodeAudioData() {
+                return {
+                  duration: 0.25,
+                  getChannelData: () => new Float32Array(4000).fill(0.1),
+                  numberOfChannels: 1,
+                  sampleRate: 16000,
+                };
+              }
+              async close() {}
+            }
+            class FakeWorker extends EventTarget {
+              postMessage(message: { id: number }) {
+                queueMicrotask(() => {
+                  this.dispatchEvent(
+                    new MessageEvent("message", {
+                      data: {
+                        code: "failed",
+                        error: "Could not transcribe speech",
+                        id: message.id,
+                        type: "error",
+                      },
+                    })
+                  );
+                });
+              }
+              terminate() {}
+            }
+            Object.defineProperty(window, "AudioContext", { configurable: true, value: FakeAudioContext });
+            Object.defineProperty(window, "Worker", { configurable: true, value: FakeWorker });
           });
         },
       },
